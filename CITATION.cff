@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use regulog in research, please cite it as below."
+title: "regulog: compliance checks inside AI agent frameworks"
+type: software
+authors:
+  - name: "The regulog contributors"
+repository-code: "https://github.com/esploro-group/regulog"
+url: "https://esploro-group.github.io/regulog/"
+license:
+  - MIT
+  - Apache-2.0
+version: 0.3.0
+keywords:
+  - AI agents
+  - regulatory compliance
+  - Datalog
+  - audit trail
+  - financial regulation
+abstract: >-
+  Adapters for LangChain, LangGraph, CrewAI, AutoGen and the Claude Agent SDK
+  that check an agent's action before it happens and return released,
+  blocked, escalated or refused, with a Datalog derivation, an audit trail and
+  a replayable proof record.
