@@ -1,91 +1,98 @@
-"""AutoGen integration for regulog.
+"""AutoGen integration for regulog (``autogen-agentchat`` 0.4+ API).
 
-Registers regulog tools as AutoGen functions.
-Optional dependency: `pip install regulog-integrations[autogen]`
+Exposes regulog as AutoGen ``FunctionTool`` objects and a pre-configured
+``AssistantAgent``. The legacy 0.2 ``ConversableAgent.register_function`` API
+is not supported: the ``pyautogen`` package now resolves to a shim with no
+``autogen`` module (issue #22).
+
+To guard an action tool (only run it when regulog releases it), wrap the
+function with :class:`regulog_integrations.base.ComplianceGate` and pass it to
+``FunctionTool`` or straight into ``AssistantAgent(tools=[...])``.
+
+Optional dependency: ``pip install regulog-integrations[autogen]`` (Python 3.10+).
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
-from regulog_integrations.base import result_payload
-from regulog_core import ComplianceVerifier, ClientProfile
+from regulog_core import ComplianceVerifier
 from regulog_search import ZVectorSearchTool
 
+from regulog_integrations.base import ComplianceGate, format_verdict, verify_payload
+
 try:
-    from autogen import ConversableAgent, AssistantAgent
+    from autogen_agentchat.agents import AssistantAgent
+    from autogen_core.tools import FunctionTool
     AUTOGEN_AVAILABLE = True
 except ImportError:
     AUTOGEN_AVAILABLE = False
-    ConversableAgent = None
     AssistantAgent = None
+    FunctionTool = None
+
+_INSTALL_HINT = (
+    "AutoGen is not installed. Install it with: pip install regulog-integrations[autogen]"
+)
 
 
-def register_compliance_tools(
-    agent: Any,
+def compliance_tools(
     search_tool: Optional[ZVectorSearchTool] = None,
     verifier: Optional[ComplianceVerifier] = None,
-) -> None:
-    """Register regulog compliance tools with an AutoGen ConversableAgent.
+    regulations: Optional[List[Any]] = None,
+    client_profile: Optional[Mapping[str, Any]] = None,
+) -> List[Any]:
+    """Return regulog's three tools as AutoGen ``FunctionTool`` objects.
 
-    Usage:
-        assistant = ConversableAgent(name="assistant", ...)
-        register_compliance_tools(assistant)
+    * ``search_regulations(query, top_k=5)``: list of regulations.
+    * ``verify_compliance(scenario, client_profile)``: the result dict; never
+      raises (a verifier error gives an ``escalated`` result).
+    * ``format_response(compliance_result)``: text with the verdict, cited
+      regulation IDs and the proof ID.
+
+    ``regulations`` fixes the rule set; otherwise the verifier uses
+    ``search_tool``. ``client_profile`` pins the profile so the model cannot
+    change it.
     """
     if not AUTOGEN_AVAILABLE:
-        raise ImportError("AutoGen is not installed. Install it with: pip install regulog-integrations[autogen]")
+        raise ImportError(_INSTALL_HINT)
 
     _search_tool = search_tool or ZVectorSearchTool()
     _verifier = verifier or ComplianceVerifier(search_tool=_search_tool)
+    _pinned = client_profile
 
-    def search_regulations(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
-        """Search for relevant regulations."""
-        import asyncio
-        results = asyncio.run(_search_tool.search(query, top_k=top_k))
+    async def search_regulations(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
+        """Search for regulations relevant to a query."""
+        results = await _search_tool.search(query, top_k=top_k)
         return [
-            {
-                "id": r.id,
-                "title": r.title,
-                "text": r.text,
-                "authority": r.authority,
-            }
+            {"id": r.id, "title": r.title, "text": r.text, "authority": r.authority}
             for r in results
         ]
 
-    def verify_compliance(scenario: str, client_profile: Dict[str, Any]) -> Dict[str, Any]:
-        """Verify compliance for a scenario."""
-        import asyncio
-        profile = ClientProfile(
-            knowledge_score=client_profile.get("knowledge_score", 3),
-            liquid_assets=client_profile.get("liquid_assets", 0),
-            age=client_profile.get("age", 35),
-            risk_tolerance=client_profile.get("risk_tolerance", "medium"),
-            is_retail=client_profile.get("is_retail", True),
-        )
-        result = asyncio.run(_verifier.verify(scenario=scenario, client_profile=profile))
-        return result_payload(result)
+    async def verify_compliance(
+        scenario: str, client_profile: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Verify a proposed investment action. Act only if 'compliant' is true."""
+        profile = _pinned if _pinned is not None else client_profile
+        return await verify_payload(_verifier, scenario, profile, regulations)
 
     def format_response(compliance_result: Dict[str, Any]) -> str:
-        """Format a compliance result into a client-facing response."""
-        lines = []
-        if compliance_result.get("compliant"):
-            lines.append("This investment appears compliant.")
-        else:
-            lines.append("I cannot recommend this investment.")
-            for v in compliance_result.get("violations", []):
-                lines.append(f"  - {v['message']}")
-        lines.append(f"Proof ID: {compliance_result.get('proof_id', 'N/A')}")
-        return "\n".join(lines)
+        """Format a compliance result as text citing regulation IDs and the proof ID."""
+        return format_verdict(compliance_result)
 
-    agent.register_function(
-        function_map={
-            "search_regulations": search_regulations,
-            "verify_compliance": verify_compliance,
-            "format_response": format_response,
-        }
-    )
+    return [
+        FunctionTool(search_regulations, description=search_regulations.__doc__ or ""),
+        FunctionTool(verify_compliance, description=verify_compliance.__doc__ or ""),
+        FunctionTool(format_response, description=format_response.__doc__ or ""),
+    ]
 
 
 class RegulogComplianceAssistant:
-    """Pre-configured AutoGen AssistantAgent for compliance."""
+    """A pre-configured AutoGen ``AssistantAgent`` with regulog's tools.
+
+    ``model_client`` is any AutoGen ``ChatCompletionClient`` (for example
+    ``autogen_ext.models.openai.OpenAIChatCompletionClient``, or
+    ``autogen_ext.models.replay.ReplayChatCompletionClient`` in tests).
+    ``tools`` adds your own tools (for example a ``ComplianceGate``-guarded
+    action) next to regulog's. The underlying agent is ``.agent``.
+    """
 
     SYSTEM_MESSAGE = """You are a regulatory-aligned investment advisor.
 You only make recommendations that are mathematically proven to be compliant.
@@ -100,14 +107,27 @@ Always cite regulation IDs (e.g., PRIN_2A_4_1R, COBS_10_2_1R).
 Always include the proof ID in your response.
 """
 
-    def __init__(self, name: str = "regulog_compliance_assistant", llm_config: Optional[Dict[str, Any]] = None):
+    def __init__(
+        self,
+        model_client: Any,
+        name: str = "regulog_compliance_assistant",
+        search_tool: Optional[ZVectorSearchTool] = None,
+        verifier: Optional[ComplianceVerifier] = None,
+        regulations: Optional[List[Any]] = None,
+        client_profile: Optional[Mapping[str, Any]] = None,
+        tools: Optional[List[Any]] = None,
+        **agent_kwargs: Any,
+    ):
         if not AUTOGEN_AVAILABLE:
-            raise ImportError("AutoGen is not installed. Install it with: pip install regulog-integrations[autogen]")
-        # AutoGen 0.2.x rejects an empty dict; pass ``False`` to mean "no LLM"
-        # so the adapter is usable in tests without API credentials.
+            raise ImportError(_INSTALL_HINT)
+        self.tools = compliance_tools(search_tool, verifier, regulations, client_profile)
         self.agent = AssistantAgent(
             name=name,
-            system_message=self.SYSTEM_MESSAGE,
-            llm_config=llm_config if llm_config is not None else False,
+            model_client=model_client,
+            tools=[*self.tools, *(tools or [])],
+            system_message=agent_kwargs.pop("system_message", self.SYSTEM_MESSAGE),
+            **agent_kwargs,
         )
-        register_compliance_tools(self.agent)
+
+
+__all__ = ["ComplianceGate", "compliance_tools", "RegulogComplianceAssistant"]

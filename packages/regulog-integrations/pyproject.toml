@@ -54,7 +54,8 @@ crewai = [
     "crewai>=0.1.0",
 ]
 autogen = [
-    "pyautogen>=0.2.0",
+    "autogen-agentchat>=0.4.2; python_version >= '3.10'",
+    "autogen-ext>=0.4.2; python_version >= '3.10'",
 ]
 claude = [
     "claude-agent-sdk; python_version >= '3.10'",
@@ -64,7 +65,8 @@ all = [
     "langchain-community>=0.0.20",
     "langgraph>=0.0.30",
     "crewai>=0.1.0",
-    "pyautogen>=0.2.0",
+    "autogen-agentchat>=0.4.2; python_version >= '3.10'",
+    "autogen-ext>=0.4.2; python_version >= '3.10'",
     "claude-agent-sdk; python_version >= '3.10'",
 ]
 dev = [

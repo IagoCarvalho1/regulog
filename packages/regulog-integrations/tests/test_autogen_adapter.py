@@ -1,36 +1,27 @@
-"""Unit tests for AutoGen adapter."""
+"""Unit tests for the AutoGen adapter (construction only; see test_e2e_autogen.py)."""
 
 import pytest
-from unittest.mock import MagicMock
 
-pytest.importorskip("autogen", reason="autogen not installed")
+pytest.importorskip("autogen_agentchat", reason="autogen-agentchat not installed")
 
-from regulog_integrations.autogen import register_compliance_tools, RegulogComplianceAssistant
+from autogen_core.tools import FunctionTool
+from autogen_ext.models.replay import ReplayChatCompletionClient
 
-
-class TestRegisterComplianceTools:
-    """Test tool registration with AutoGen agent."""
-
-    def test_register_tools(self, monkeypatch):
-        """Tools are registered on the agent."""
-        mock_agent = MagicMock()
-        mock_agent.register_function = MagicMock()
-
-        register_compliance_tools(mock_agent)
-
-        call_args = mock_agent.register_function.call_args
-        assert call_args is not None
-        function_map = call_args.kwargs.get("function_map", call_args[1].get("function_map"))
-        assert "search_regulations" in function_map
-        assert "verify_compliance" in function_map
-        assert "format_response" in function_map
+from regulog_integrations.autogen import RegulogComplianceAssistant, compliance_tools
 
 
-class TestRegulogComplianceAssistant:
-    """Test RegulogComplianceAssistant creation."""
+def test_compliance_tools_are_function_tools():
+    tools = compliance_tools()
+    assert all(isinstance(t, FunctionTool) for t in tools)
+    assert [t.name for t in tools] == ["search_regulations", "verify_compliance", "format_response"]
+    params = tools[1].schema["parameters"]
+    assert set(params["properties"]) == {"scenario", "client_profile"}
 
-    def test_assistant_creation(self):
-        """AssistantAgent is created with compliance system message."""
-        assistant = RegulogComplianceAssistant()
-        assert assistant.agent is not None
-        assert "regulatory-aligned" in assistant.agent.system_message.lower()
+
+def test_assistant_creation():
+    info = {"vision": False, "function_calling": True, "json_output": False,
+            "family": "unknown", "structured_output": False}
+    client = ReplayChatCompletionClient(["hi"], model_info=info)
+    assistant = RegulogComplianceAssistant(model_client=client)
+    assert assistant.agent.name == "regulog_compliance_assistant"
+    assert "regulatory-aligned" in assistant.agent._system_messages[0].content.lower()

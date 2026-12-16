@@ -42,9 +42,9 @@ class TestIntegrationImports:
 
     def test_autogen_import_without_deps(self):
         """AutoGen module should import but raise on instantiation without deps."""
-        pytest.importorskip("autogen", reason="autogen not installed")
-        from regulog_integrations.autogen import register_compliance_tools
-        assert register_compliance_tools is not None
+        pytest.importorskip("autogen_agentchat", reason="autogen-agentchat not installed")
+        from regulog_integrations.autogen import compliance_tools
+        assert compliance_tools is not None
 
     def test_claude_sdk_import(self):
         """Claude SDK module should import."""
