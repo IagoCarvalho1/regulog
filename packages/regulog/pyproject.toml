@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog"
 version = "0.3.0"
 description = "regulog toolkit — installs every workspace member. For minimal installs, use regulog-core / regulog-cli directly."
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.9"

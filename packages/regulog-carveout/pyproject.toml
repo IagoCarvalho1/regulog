@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog-carveout"
 version = "0.3.0"
 description = "carveout rule packs as a regulog backend: verbatim, hash-pinned rules behind regulog's adapters, CLI and server"
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 # regulog supports Python 3.9; carveout needs 3.10+. On 3.9 this package installs without

@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog-runtime"
 version = "0.3.0"
 description = "Dual-engine reasoning runtime for regulog — engine ABCs, Soufflé/Squirrel engines, LLM proof generation, compliance orchestration"
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.9"

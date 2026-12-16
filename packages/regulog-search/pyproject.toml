@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog-search"
 version = "0.3.0"
 description = "Two-level semantic search and zvec-backed regulation retrieval for regulog — predicate-signature matching + embedding fine-grained recall"
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.9"

@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog-server"
 version = "0.3.0"
 description = "FastAPI request-path service for the regulog compliance toolkit — sub-10ms p50 inline verification with proof persistence"
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.9"

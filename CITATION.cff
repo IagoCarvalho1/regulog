@@ -3,7 +3,9 @@ message: "If you use regulog in research, please cite it as below."
 title: "regulog: compliance checks inside AI agent frameworks"
 type: software
 authors:
-  - name: "The regulog contributors"
+  - name: "Esploro Group"
+    email: "contact@esploro.group"
+    website: "https://www.esploro.group"
 repository-code: "https://github.com/esploro-group/regulog"
 url: "https://esploro-group.github.io/regulog/"
 license:

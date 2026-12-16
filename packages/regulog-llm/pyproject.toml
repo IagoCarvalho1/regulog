@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog-llm"
 version = "0.3.0"
 description = "LLM provider adapters and prompt builders for regulog — OpenAI / Ollama proof generation, framework-agnostic prompt templates"
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.9"

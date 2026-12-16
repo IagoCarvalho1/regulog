@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "regulog-cli"
 version = "0.3.0"
 description = "Unified Typer-based command-line interface for the regulog compliance toolkit"
-authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+authors = [{ name = "Esploro Group", email = "contact@esploro.group" }]
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.9"
