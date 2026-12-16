@@ -1,0 +1,35 @@
+name: Domain review (finance, risk, compliance)
+description: A rule, verdict, citation or mapping doesn't match the regulation or market practice
+labels: [domain-review]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You don't need to write code to contribute here. If an encoded rule, a sample pack, a carveout bridge mapping or a cited provision is wrong, incomplete or missing an exception, tell us. Please don't include confidential information, client data or views on specific securities.
+  - type: input
+    id: where
+    attributes:
+      label: Where in the project
+      placeholder: file path, sample pack, rule id, adapter or docs page
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: The regulation, guidance or standard, with article, section or paragraph.
+      placeholder: e.g. COBS 4.12A.13R, FSMA 2000 s21(1), MiCA Art 7(1)(d)
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: What's wrong or missing
+      description: What regulog does today, and what the source actually requires (quote the relevant text if you can).
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: A test case
+      description: A concrete scenario and client profile, and the verdict you expect (released, blocked, escalated or refused).
