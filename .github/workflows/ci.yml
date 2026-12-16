@@ -125,6 +125,15 @@ jobs:
           rc=$?; set -e
           test "$rc" -eq 1
           python -c "import json; assert json.load(open('verdict.json'))['compliant'] is False"
+      - name: regulog demo and guide
+        run: |
+          # The offline tour must run end to end and report every step as expected.
+          uv run regulog demo
+          uv run regulog demo --json | python scripts/ci/check_demo.py
+          uv run regulog guide --json | python -c "import json,sys; assert json.load(sys.stdin)['schema'] == 'regulog.guide/v1'"
+          set +e; uv run regulog verify --example promotion-blocked --json > blocked.json; rc=$?; set -e
+          test "$rc" -eq 1
+          python -c "import json; assert json.load(open('blocked.json'))['verdict'] == 'blocked'"
       - name: finance examples
         run: |
           # promotion_gate exits 1 because one of its two drafts is blocked.
