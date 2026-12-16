@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +78,17 @@ class VerifyRequest(BaseModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def _require_rules(self) -> "VerifyRequest":
+        # A request with nothing to check must be an error, not a green light
+        # (issue #2). An empty inline list counts as "no rules".
+        if not self.rules and not self.rules_pack:
+            raise ValueError(
+                "supply 'rules' (a non-empty list) or 'rules_pack'; "
+                "a verification with no rules cannot be compliant"
+            )
+        return self
+
 
 class VerifyResponse(BaseModel):
     """The response shape for ``POST /v1/verify``."""
@@ -85,10 +96,29 @@ class VerifyResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     proof_id: str
+    verdict: str = Field(
+        default="",
+        description="released | blocked | escalated | refused. Act only on 'released'.",
+    )
     compliant: bool
-    violations: List[Dict[str, Any]] = Field(default_factory=list)
-    regulations_cited: List[str] = Field(default_factory=list)
-    engines_consistent: bool = True
+    violations: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Each violation names the regulations behind it in 'regulation_ids'.",
+    )
+    regulations_cited: List[str] = Field(
+        default_factory=list,
+        description="Regulations whose rule fired (not every rule considered).",
+    )
+    regulations_considered: List[str] = Field(default_factory=list)
+    regulations_retrieved: List[str] = Field(default_factory=list)
+    escalation_required: bool = False
+    escalation_reasons: List[str] = Field(default_factory=list)
+    derivation_steps: List[Dict[str, Any]] = Field(default_factory=list)
+    engines_run: List[str] = Field(default_factory=list)
+    engines_consistent: Optional[bool] = Field(
+        default=None,
+        description="Whether independent engines agreed; null when only one engine ran.",
+    )
     verification_time_ms: int = 0
 
 

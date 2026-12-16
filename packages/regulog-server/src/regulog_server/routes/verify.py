@@ -119,10 +119,17 @@ def _extract_regulations_from_pack(pack: Any) -> List[Dict[str, Any]]:
 def _result_to_response(result: Any, *, fallback_proof_id: str) -> VerifyResponse:
     return VerifyResponse(
         proof_id=result.proof_id or fallback_proof_id,
+        verdict=result.verdict,
         compliant=bool(result.compliant),
         violations=list(result.violations or []),
         regulations_cited=list(result.regulations_cited or []),
-        engines_consistent=bool(result.engines_consistent),
+        regulations_considered=list(result.regulations_considered or []),
+        regulations_retrieved=list(result.regulations_retrieved or []),
+        escalation_required=bool(result.escalation_required),
+        escalation_reasons=list(result.escalation_reasons or []),
+        derivation_steps=list(result.derivation_steps or []),
+        engines_run=list(result.engines_run or []),
+        engines_consistent=result.engines_consistent,
         verification_time_ms=int(result.verification_time_ms or 0),
     )
 

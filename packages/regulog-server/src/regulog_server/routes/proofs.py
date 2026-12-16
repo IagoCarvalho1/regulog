@@ -81,9 +81,9 @@ def _verdict_equal(persisted: Dict[str, Any], recomputed: Dict[str, Any]) -> boo
     ``verification_time_ms`` (wall-clock varies), and any field added in a
     later version that wasn't in the persisted record.
     """
-    keys = ("compliant", "violations", "regulations_cited")
+    keys = ("verdict", "compliant", "violations", "regulations_cited")
     for k in keys:
-        if persisted.get(k) != recomputed.get(k):
+        if k in persisted and persisted.get(k) != recomputed.get(k):
             return False
     return True
 
@@ -109,7 +109,14 @@ async def replay_proof(proof_id: str, request: Request) -> ReplayResponse:
 
     persisted_verdict = record.get("verdict") or {}
     persisted_digests = record.get("rule_pack_digests") or {}
-    body = _reconstruct_verify_request(record)
+    try:
+        body = _reconstruct_verify_request(record)
+    except ValueError as exc:  # pydantic.ValidationError is a ValueError
+        PROOF_STORE_OPS.labels(op="replay", outcome="error").inc()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="stored proof has no rules to replay against",
+        ) from exc
 
     response, _ = await _verify_one(
         body,

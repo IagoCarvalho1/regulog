@@ -53,3 +53,60 @@ class TestBatchEndpoint:
         r = client.post("/v1/verify:batch", json={"requests": []})
         assert r.status_code == 200
         assert r.json()["results"] == []
+
+
+class TestNoRulesIsAnError:
+    """Regression for #2: a request with nothing to check must not be compliant."""
+
+    def test_verify_without_rules_or_pack_is_422(self, client):
+        r = client.post("/v1/verify", json={
+            "scenario": "Put £50,000 into Bitcoin",
+            "client_profile": {"knowledge_score": 2},
+        })
+        assert r.status_code == 422, r.text
+
+    def test_verify_with_empty_rules_list_is_422(self, client):
+        r = client.post("/v1/verify", json={
+            "scenario": "Put £50,000 into Bitcoin",
+            "client_profile": {"knowledge_score": 2},
+            "rules": [],
+        })
+        assert r.status_code == 422, r.text
+
+    def test_batch_item_without_rules_is_422(self, client, novice_crypto_request):
+        r = client.post("/v1/verify:batch", json={"requests": [
+            novice_crypto_request,
+            {"scenario": "Bitcoin", "client_profile": {"knowledge_score": 2}},
+        ]})
+        assert r.status_code == 422, r.text
+
+
+class TestVerdictShape:
+    """Regression for #4 and #5 on the wire."""
+
+    def test_single_engine_reports_null_consistency(self, client, novice_crypto_request):
+        body = client.post("/v1/verify", json=novice_crypto_request).json()
+        assert body["engines_run"] == ["datalog"]
+        assert body["engines_consistent"] is None
+
+    def test_cited_is_only_the_rule_that_fired(self, client, novice_crypto_request):
+        regs = novice_crypto_request["rules"] + [{
+            "id": "SYSC_4_1_1R",
+            "text": "A firm must have robust governance arrangements.",
+        }]
+        body = client.post(
+            "/v1/verify", json={**novice_crypto_request, "rules": regs},
+        ).json()
+        assert body["verdict"] == "blocked"
+        assert body["regulations_cited"] == ["COBS_22_2_1R"]
+        assert body["regulations_considered"] == ["COBS_22_2_1R", "SYSC_4_1_1R"]
+        assert all(v["regulation_ids"] for v in body["violations"])
+
+    def test_missing_crypto_rule_is_escalated(self, client, novice_crypto_request):
+        body = client.post("/v1/verify", json={
+            **novice_crypto_request,
+            "rules": [{"id": "SYSC_4_1_1R", "text": "A firm must have robust governance."}],
+        }).json()
+        assert body["compliant"] is False
+        assert body["verdict"] == "escalated"
+        assert body["escalation_required"] is True

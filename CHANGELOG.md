@@ -28,6 +28,14 @@ has been published to PyPI or crates.io yet.
   evaluated is in `regulations_considered`, and each violation and derivation step
   carries `regulation_ids`.
 
+- **`POST /v1/verify` with no rules is rejected with 422**
+  ([#2](https://github.com/esploro-group/regulog/issues/2)), for `/v1/verify:batch`
+  too, and an empty `rules: []` list counts as no rules. The kernel escalates an empty
+  rule set instead of reporting it compliant. The server response now carries
+  `verdict`, `regulations_considered`, `regulations_retrieved`, `escalation_required`,
+  `escalation_reasons`, `derivation_steps`, `engines_run` and a nullable
+  `engines_consistent`.
+
 ### Added (verdict shape)
 - `ComplianceResult` gains `verdict` (`released` | `blocked` | `escalated` |
   `refused`), `escalation_reasons`, `derivation_steps`, `audit_trail` and
