@@ -1,0 +1,66 @@
+"""Runtime configuration for ``regulog-server``.
+
+All settings are namespaced ``REGULOG_SERVER_*`` to keep the server's environment
+contract distinct from sibling packages (``regulog-cli`` uses ``REGULOG_*``). The
+model validates eagerly at boot; an invalid env value fails the process before
+the FastAPI app accepts traffic.
+
+The defaults are deliberately conservative:
+
+* ``proof_store`` points to ``/tmp`` — fine for local development, **not** for
+  production. Set ``REGULOG_SERVER_PROOF_STORE=s3://...`` or ``postgres://...``
+  in any environment that retains data across restarts.
+* ``auth_mode=none`` — the server trusts every caller. In production the
+  expectation is either bearer-token auth (``auth_mode=bearer``) or terminating
+  mTLS at the reverse proxy and forwarding ``X-Client-Cert``
+  (``auth_mode=mtls``).
+* ``batch_concurrency=16`` — bounds fan-out in ``/v1/verify:batch`` to avoid
+  unbounded thread / event-loop pressure.
+"""
+
+from __future__ import annotations
+
+from typing import List, Optional
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ServerSettings(BaseSettings):
+    """Process-level configuration loaded from environment + ``.env``."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="REGULOG_SERVER_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- bind / network --------------------------------------------------
+    bind_host: str = "0.0.0.0"
+    bind_port: int = 8080
+
+    # --- logging ---------------------------------------------------------
+    log_level: str = "INFO"
+    log_format: str = "json"  # "json" | "text"
+
+    # --- proof persistence ----------------------------------------------
+    proof_store: str = "fs:///tmp/regulog/proofs"  # fs:// | s3:// | postgres://
+    persist_proofs: bool = True
+
+    # --- request handling ------------------------------------------------
+    batch_concurrency: int = 16
+
+    # --- auth ------------------------------------------------------------
+    auth_mode: str = "none"  # none | bearer | mtls
+    auth_token: Optional[str] = None
+
+    # --- readiness -------------------------------------------------------
+    allow_empty_pack_set: bool = False
+
+    # --- CORS ------------------------------------------------------------
+    cors_origins: List[str] = Field(default_factory=list)
+
+
+__all__ = ["ServerSettings"]

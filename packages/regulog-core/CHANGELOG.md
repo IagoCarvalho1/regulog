@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to `regulog-core` are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
+
+## [0.3.0] — 2026-04-30
+
+### Added
+- Initial extraction from the monolithic `regulog` package as part of the v1.0 modular workspace rollout.
+- `regulog_core` package with `ComplianceVerifier`, `ClientProfile`, `ComplianceResult`, `PythonDatalogBackend`, `Fact`, `Rule`, `DatalogProof`, `DerivationStep`.
+- Rule-pack provenance primitives: SHA-256 content hashing, JSON proof persistence, replay verification.
+- Entry-point discovery for the `regulog.rule_packs` group.
+
+### Notes
+- Released alongside the workspace conversion; the legacy `from regulog import …` paths in the parent `regulog` distribution will continue to work via re-exports until v1.0.

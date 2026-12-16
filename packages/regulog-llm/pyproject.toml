@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "regulog-llm"
+version = "0.3.0"
+description = "LLM provider adapters and prompt builders for regulog — OpenAI / Ollama proof generation, framework-agnostic prompt templates"
+authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+readme = "README.md"
+license = { text = "MIT OR Apache-2.0" }
+requires-python = ">=3.9"
+keywords = ["regulatory", "compliance", "llm", "openai", "ollama", "prompt-engineering"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Legal Industry",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+# regulog-runtime supplies the abstract :class:`LLMProofGenerator` contract,
+# the :class:`ProofGenerationContext` input shape, and the
+# :class:`GeneratedComplianceProof` container that concrete generators
+# return. Including it as a hard dep keeps the inheritance + dataclass
+# wiring honest. The provider SDKs (``openai``, ``ollama``) stay optional
+# and lazy.
+dependencies = [
+    "regulog-core",
+    "regulog-runtime",
+    "pydantic>=2.5.0",
+    "structlog>=23.2.0",
+]
+
+[project.optional-dependencies]
+openai = ["openai>=1.0.0"]
+ollama = ["ollama>=0.1.0"]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.1.0",
+    "mypy>=1.7.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/esploro-group/regulog"
+Documentation = "https://docs.esploro.group/regulog/"
+"Bug Tracker" = "https://github.com/esploro-group/regulog/issues"
+
+[tool.uv.sources]
+regulog-core = { workspace = true }
+regulog-runtime = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/regulog_llm"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "tests/", "README.md", "CHANGELOG.md"]

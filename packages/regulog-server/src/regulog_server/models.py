@@ -1,0 +1,216 @@
+"""Pydantic request / response shapes for the HTTP surface.
+
+These are the wire types the OpenAPI schema is generated from. Every endpoint
+in :mod:`regulog_server.routes` references a model from this file — there is
+intentionally no ad-hoc dict-shaped payload anywhere in the request path so
+clients can codegen against ``/openapi.json``.
+
+The shapes mirror :class:`regulog_core.ClientProfile` and
+:class:`regulog_core.ComplianceResult` rather than re-exporting them — a
+deliberate choice so the wire contract can evolve independently of the kernel
+dataclasses (e.g. adding fields, accepting both string and integer enum
+values).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# ---------------------------------------------------------------------------
+# Verification request / response
+# ---------------------------------------------------------------------------
+
+
+class ClientProfileModel(BaseModel):
+    """Wire shape for :class:`regulog_core.ClientProfile`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    knowledge_score: int = Field(default=3, ge=1, le=5)
+    liquid_assets: int = Field(default=0, ge=0)
+    age: int = Field(default=35, ge=0, le=130)
+    risk_tolerance: str = Field(default="medium")
+    is_retail: bool = Field(default=True)
+
+
+class RegulationModel(BaseModel):
+    """Inline regulation payload accepted by ``/v1/verify``.
+
+    Either ``id`` + ``text`` is sufficient; everything else is metadata that
+    flows through unchanged into ``regulations_cited`` / proof records.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    text: str
+
+
+class VerifyRequest(BaseModel):
+    """The request body for ``POST /v1/verify``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scenario: str = Field(..., min_length=1)
+    client_profile: ClientProfileModel
+    rules_pack: Optional[str] = Field(
+        default=None,
+        description=(
+            "Identifier of an installed rule pack (e.g. 'example/my-pack'). "
+            "Either rules_pack or rules must be supplied; supplying both is allowed "
+            "but the inline 'rules' list takes precedence."
+        ),
+    )
+    rules: Optional[List[RegulationModel]] = Field(
+        default=None,
+        description="Inline list of regulations to evaluate against.",
+    )
+    domain: str = Field(default="financial_services")
+    top_k: int = Field(default=5, ge=1, le=100)
+    persist: Optional[bool] = Field(
+        default=None,
+        description=(
+            "If unset, falls back to settings.persist_proofs. If true, the verdict "
+            "and inputs are written to the configured proof store."
+        ),
+    )
+
+
+class VerifyResponse(BaseModel):
+    """The response shape for ``POST /v1/verify``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proof_id: str
+    compliant: bool
+    violations: List[Dict[str, Any]] = Field(default_factory=list)
+    regulations_cited: List[str] = Field(default_factory=list)
+    engines_consistent: bool = True
+    verification_time_ms: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Batch
+# ---------------------------------------------------------------------------
+
+
+class BatchVerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    requests: List[VerifyRequest]
+
+
+class BatchVerifyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    results: List[VerifyResponse]
+
+
+# ---------------------------------------------------------------------------
+# Proofs
+# ---------------------------------------------------------------------------
+
+
+class ProofResponse(BaseModel):
+    """Persisted proof record returned by ``GET /v1/proofs/{id}``.
+
+    The shape is deliberately permissive — the underlying record was produced
+    by :func:`regulog_core.make_proof_record` and may evolve between regulog
+    versions. We expose the full record verbatim under ``record`` and pull a
+    few addressable fields up to the top level for convenience.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    proof_id: str
+    record: Dict[str, Any]
+
+
+class ReplayResponse(BaseModel):
+    """Result of ``POST /v1/proofs/{id}/replay``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    digests_match: bool
+    verdict_matches: bool
+    recomputed: VerifyResponse
+
+
+# ---------------------------------------------------------------------------
+# Rule packs / regimes
+# ---------------------------------------------------------------------------
+
+
+class RulePackSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    version: str = "unknown"
+    rules_count: int = 0
+
+
+class RulePacksList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    packs: List[RulePackSummary] = Field(default_factory=list)
+
+
+class RulePackDetail(BaseModel):
+    """The first 50 rules of a pack, plus a count of the total."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    version: str = "unknown"
+    rules_count: int = 0
+    total: int = 0
+    rules: List[Dict[str, Any]] = Field(default_factory=list)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RegimeSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    jurisdiction: str
+    pack_id: str
+    rules_count: int = 0
+    authorities: List[str] = Field(default_factory=list)
+
+
+class RegimesList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    regimes: List[RegimeSummary] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Health
+# ---------------------------------------------------------------------------
+
+
+class HealthStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    checks: Dict[str, str] = Field(default_factory=dict)
+
+
+__all__ = [
+    "ClientProfileModel",
+    "RegulationModel",
+    "VerifyRequest",
+    "VerifyResponse",
+    "BatchVerifyRequest",
+    "BatchVerifyResponse",
+    "ProofResponse",
+    "ReplayResponse",
+    "RulePackSummary",
+    "RulePacksList",
+    "RulePackDetail",
+    "RegimeSummary",
+    "RegimesList",
+    "HealthStatus",
+]

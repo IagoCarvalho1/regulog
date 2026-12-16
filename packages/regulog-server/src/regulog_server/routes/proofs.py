@@ -1,0 +1,139 @@
+"""Proof retrieval + replay.
+
+Replay is the operational hook regulators care about: a year after a verdict
+was emitted, can we reproduce it byte-for-byte from the persisted record? The
+endpoint reads the record, re-evaluates the kernel against the persisted
+inputs, and reports two booleans:
+
+* ``digests_match`` — does the freshly-computed rule-pack content hash equal
+  the one written into the original record? (False means rule drift.)
+* ``verdict_matches`` — does the freshly-computed compliant/violations tuple
+  equal the original? (False means engine drift even with identical inputs.)
+
+The replayed verdict is returned so callers can diff it against the persisted
+verdict if either bool comes back false.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from fastapi import APIRouter, HTTPException, Request, status
+
+from regulog_core import content_hash_rule_pack
+
+from regulog_server.middleware.metrics import PROOF_STORE_OPS
+from regulog_server.models import (
+    ClientProfileModel,
+    ProofResponse,
+    RegulationModel,
+    ReplayResponse,
+    VerifyRequest,
+)
+from regulog_server.routes.verify import _verify_one
+
+
+router = APIRouter(tags=["proofs"])
+
+
+@router.get(
+    "/proofs/{proof_id}",
+    response_model=ProofResponse,
+    summary="Fetch a stored proof record by id",
+)
+async def get_proof(proof_id: str, request: Request) -> ProofResponse:
+    proof_store = request.app.state.proof_store
+    try:
+        record = await proof_store.get(proof_id)
+    except ValueError as exc:
+        PROOF_STORE_OPS.labels(op="get", outcome="error").inc()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if record is None:
+        PROOF_STORE_OPS.labels(op="get", outcome="miss").inc()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"proof {proof_id!r} not found",
+        )
+    PROOF_STORE_OPS.labels(op="get", outcome="success").inc()
+    return ProofResponse(proof_id=proof_id, record=record)
+
+
+def _reconstruct_verify_request(record: Dict[str, Any]) -> VerifyRequest:
+    inputs = record.get("inputs") or {}
+    profile_data: Dict[str, Any] = inputs.get("client_profile") or {}
+    regs_data: List[Dict[str, Any]] = inputs.get("rules") or []
+
+    return VerifyRequest(
+        scenario=str(inputs.get("scenario") or ""),
+        client_profile=ClientProfileModel(**profile_data),
+        rules_pack=inputs.get("rules_pack"),
+        rules=[RegulationModel(**reg) for reg in regs_data] if regs_data else None,
+        domain=str(inputs.get("domain") or "financial_services"),
+        top_k=int(inputs.get("top_k") or 5),
+        persist=False,  # replay is read-only
+    )
+
+
+def _verdict_equal(persisted: Dict[str, Any], recomputed: Dict[str, Any]) -> bool:
+    """Compare the parts of a verdict that should be deterministic.
+
+    We deliberately ignore ``proof_id`` (timestamp + uuid), the
+    ``verification_time_ms`` (wall-clock varies), and any field added in a
+    later version that wasn't in the persisted record.
+    """
+    keys = ("compliant", "violations", "regulations_cited")
+    for k in keys:
+        if persisted.get(k) != recomputed.get(k):
+            return False
+    return True
+
+
+@router.post(
+    "/proofs/{proof_id}/replay",
+    response_model=ReplayResponse,
+    summary="Re-evaluate a stored proof and compare verdicts",
+)
+async def replay_proof(proof_id: str, request: Request) -> ReplayResponse:
+    state = request.app.state
+    try:
+        record = await state.proof_store.get(proof_id)
+    except ValueError as exc:
+        PROOF_STORE_OPS.labels(op="replay", outcome="error").inc()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if record is None:
+        PROOF_STORE_OPS.labels(op="replay", outcome="miss").inc()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"proof {proof_id!r} not found",
+        )
+
+    persisted_verdict = record.get("verdict") or {}
+    persisted_digests = record.get("rule_pack_digests") or {}
+    body = _reconstruct_verify_request(record)
+
+    response, _ = await _verify_one(
+        body,
+        verifier=state.verifier,
+        rule_packs=state.rule_packs,
+        proof_store=state.proof_store,
+        settings=state.settings,
+    )
+
+    # Recompute the rule-pack digest with whatever the kernel was given.
+    inputs = record.get("inputs") or {}
+    regs_now: List[Dict[str, Any]] = inputs.get("rules") or []
+    digest_key = body.rules_pack or "inline"
+    new_digest = content_hash_rule_pack(regulations=regs_now, rules=None)
+    digests_match = persisted_digests.get(digest_key) == new_digest
+
+    verdict_matches = _verdict_equal(persisted_verdict, response.model_dump())
+    PROOF_STORE_OPS.labels(op="replay", outcome="success").inc()
+
+    return ReplayResponse(
+        digests_match=digests_match,
+        verdict_matches=verdict_matches,
+        recomputed=response,
+    )
+
+
+__all__ = ["router"]

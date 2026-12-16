@@ -1,0 +1,72 @@
+name: Release
+
+# Publishes ONE package to PyPI (trusted publishing, `pypi` environment)
+# when a tag of the form <package>-v<semver> is pushed.
+#
+# Before the first release, note:
+# - None of the regulog-* names are registered on PyPI yet (all were free on
+#   2026-12-16). The first upload of each claims the name.
+# - Trusted publishing must be configured on PyPI for each project.
+
+on:
+  push:
+    tags:
+      - "regulog-core-v*"
+      - "regulog-search-v*"
+      - "regulog-runtime-v*"
+      - "regulog-llm-v*"
+      - "regulog-pipeline-v*"
+      - "regulog-integrations-v*"
+      - "regulog-cli-v*"
+      - "regulog-server-v*"
+      - "regulog-v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  parse-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.parse.outputs.package }}
+      version: ${{ steps.parse.outputs.version }}
+    steps:
+      - id: parse
+        # Tag scheme: <package>-v<semver>. e.g. `regulog-core-v0.3.0` releases
+        # only regulog-core. Each package can release independently.
+        run: |
+          tag="${GITHUB_REF##refs/tags/}"
+          package="${tag%-v*}"
+          version="${tag#${package}-v}"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: parse-tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          version: "0.9.14"
+      - run: uv sync --all-packages
+      - run: uv build packages/${{ needs.parse-tag.outputs.package }}/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: [parse-tag, build]
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+          # Configure trusted publishing in PyPI project settings.

@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "regulog-pipeline"
+version = "0.3.0"
+description = "Document → rules pipeline for regulog — multi-agent extraction, aggregation, conflict resolution, logic synthesis, plus Squirrel verification objects"
+authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+readme = "README.md"
+license = { text = "MIT OR Apache-2.0" }
+requires-python = ">=3.9"
+keywords = ["regulatory", "compliance", "pdf", "extraction", "datalog", "agents", "pipeline"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Legal Industry",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+dependencies = [
+    "regulog-core",
+    "regulog-search",
+    "pydantic>=2.5.0",
+    "structlog>=23.2.0",
+    "pdfplumber>=0.9.0",
+    "pypdf2>=3.0.0",
+    "regex>=2023.10.0",
+]
+
+[project.optional-dependencies]
+# regulog-llm provides concrete LLM-driven reasoning. Pipeline agents import it
+# lazily — install it separately to enable LLM extraction / conflict
+# rationalization. The kernel pipeline runs deterministically without it.
+dspy = ["dspy-ai>=2.4.0"]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.1.0",
+    "mypy>=1.7.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/esploro-group/regulog"
+Documentation = "https://docs.esploro.group/regulog/"
+"Bug Tracker" = "https://github.com/esploro-group/regulog/issues"
+
+[tool.uv.sources]
+regulog-core = { workspace = true }
+regulog-search = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/regulog_pipeline"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "tests/", "README.md", "CHANGELOG.md"]

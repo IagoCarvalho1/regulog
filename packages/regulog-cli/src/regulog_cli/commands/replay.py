@@ -1,0 +1,137 @@
+"""``regulog replay`` — re-run a stored proof and report whether it reproduces."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import typer
+from rich.table import Table
+
+from regulog_cli.shared import (
+    EXIT_INVALID_INPUT,
+    EXIT_NON_COMPLIANT,
+    exit_with,
+    print_json,
+    print_rich,
+)
+
+
+def _resolve_regulations(
+    rules_pack: Optional[str],
+    rules_file: Optional[Path],
+    fallback: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    if rules_pack and rules_file:
+        raise ValueError("supply --rules-pack OR --rules-file, not both")
+    if rules_file is not None:
+        data = json.loads(rules_file.read_text())
+        if isinstance(data, dict) and "regulations" in data:
+            return list(data["regulations"])
+        if isinstance(data, list):
+            return list(data)
+        raise ValueError("rules file must be a JSON list or dict with 'regulations' key")
+    if rules_pack:
+        from regulog_core import get_rule_pack
+
+        pack = get_rule_pack(rules_pack)
+        if isinstance(pack, dict) and "regulations" in pack:
+            return list(pack["regulations"])
+        if hasattr(pack, "regulations"):
+            return list(pack.regulations)
+        raise ValueError(f"rule pack {rules_pack!r} has no regulations")
+    return fallback
+
+
+def replay(
+    ctx: typer.Context,
+    proof_path: Path = typer.Argument(..., exists=True, readable=True),
+    rules_file: Optional[Path] = typer.Option(None, "--rules-file"),
+    rules_pack: Optional[str] = typer.Option(None, "--rules-pack"),
+    json_flag: bool = typer.Option(False, "--json"),
+) -> None:
+    """Read a proof record, re-run, and assert the verdict matches."""
+    settings = ctx.obj.get("settings") if ctx.obj else None
+    json_output = json_flag or bool(settings and settings.json_output)
+
+    from regulog_core import ClientProfile, ComplianceVerifier, read_proof
+
+    try:
+        record = read_proof(proof_path)
+    except (json.JSONDecodeError, OSError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: cannot read proof: {exc}")
+
+    inputs = record.get("inputs", {}) if isinstance(record, dict) else {}
+    original = record.get("verdict", {}) if isinstance(record, dict) else {}
+
+    client_payload = inputs.get("client") or {}
+    if isinstance(client_payload, dict):
+        client_profile = ClientProfile(**client_payload)
+    else:
+        client_profile = ClientProfile()
+
+    scenario = inputs.get("scenario") or ""
+    domain = inputs.get("domain") or "financial_services"
+    fallback_regs = inputs.get("regulations") or []
+
+    try:
+        regulations = _resolve_regulations(rules_pack, rules_file, fallback_regs)
+    except (ValueError, KeyError, json.JSONDecodeError, OSError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
+
+    verifier = ComplianceVerifier()
+
+    async def _run() -> Any:
+        return await verifier.verify(
+            scenario=scenario,
+            client_profile=client_profile,
+            domain=domain,
+            regulations=regulations,
+        )
+
+    result = asyncio.run(_run())
+    try:
+        result_dict = asdict(result)
+    except TypeError:
+        result_dict = dict(result)
+
+    matches = bool(original.get("compliant")) == bool(result_dict.get("compliant"))
+    diff: Dict[str, Any] = {}
+    for key in ("compliant", "regulations_cited", "violations"):
+        if original.get(key) != result_dict.get(key):
+            diff[key] = {"original": original.get(key), "replay": result_dict.get(key)}
+
+    payload = {
+        "proof_id": record.get("proof_id"),
+        "matches": matches,
+        "original_verdict_compliant": original.get("compliant"),
+        "replay_verdict_compliant": result_dict.get("compliant"),
+        "diff": diff,
+    }
+
+    if json_output:
+        print_json(payload)
+    else:
+        table = Table(title="regulog replay", show_header=True, header_style="bold")
+        table.add_column("field")
+        table.add_column("value")
+        for k in ("proof_id", "matches", "original_verdict_compliant", "replay_verdict_compliant"):
+            table.add_row(str(k), str(payload[k]))
+        print_rich(table)
+        if diff:
+            dt = Table(title="diff", show_header=True, header_style="bold yellow")
+            dt.add_column("field")
+            dt.add_column("original")
+            dt.add_column("replay")
+            for k, v in diff.items():
+                dt.add_row(k, str(v["original"]), str(v["replay"]))
+            print_rich(dt)
+
+    if not matches:
+        raise typer.Exit(EXIT_NON_COMPLIANT)
+
+
+__all__ = ["replay"]

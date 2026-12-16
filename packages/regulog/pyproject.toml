@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "regulog"
+version = "0.3.0"
+description = "regulog toolkit — installs every workspace member. For minimal installs, use regulog-core / regulog-cli directly."
+authors = [{ name = "Esploro Group", email = "hello@esploro.group" }]
+readme = "README.md"
+license = { text = "MIT OR Apache-2.0" }
+requires-python = ">=3.9"
+keywords = ["regulatory", "compliance", "datalog", "verification", "meta-package"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Legal Industry",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+dependencies = [
+    "regulog-core>=0.3.0,<0.4.0",
+    "regulog-search>=0.3.0,<0.4.0",
+    "regulog-runtime>=0.3.0,<0.4.0",
+    "regulog-llm>=0.3.0,<0.4.0",
+    "regulog-pipeline>=0.3.0,<0.4.0",
+    "regulog-integrations>=0.3.0,<0.4.0",
+    "regulog-cli>=0.3.0,<0.4.0",
+    "regulog-server>=0.3.0,<0.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.1.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/esploro-group/regulog"
+Documentation = "https://docs.esploro.group/regulog/"
+"Bug Tracker" = "https://github.com/esploro-group/regulog/issues"
+
+[tool.uv.sources]
+regulog-core = { workspace = true }
+regulog-search = { workspace = true }
+regulog-runtime = { workspace = true }
+regulog-llm = { workspace = true }
+regulog-pipeline = { workspace = true }
+regulog-integrations = { workspace = true }
+regulog-cli = { workspace = true }
+regulog-server = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/regulog"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "tests/", "README.md", "CHANGELOG.md"]

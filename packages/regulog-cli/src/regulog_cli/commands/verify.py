@@ -1,0 +1,253 @@
+"""``regulog verify`` — run a one-shot compliance verification.
+
+Reads a client profile + scenario, resolves regulations from a rule-pack
+(via the ``regulog.rule_packs`` entry-point group) or from a JSON file,
+constructs a :class:`regulog_core.ComplianceVerifier`, runs ``verify()`` and
+emits the verdict either as a Rich table or as JSON.
+
+Exit-code policy: ``0`` compliant, ``1`` non-compliant, ``2`` invalid input.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import typer
+from rich.table import Table
+
+from regulog_cli.shared import (
+    EXIT_INVALID_INPUT,
+    EXIT_NON_COMPLIANT,
+    exit_with,
+    print_json,
+    print_rich,
+)
+
+
+def _load_json_arg(value: Optional[str]) -> Optional[Any]:
+    """Parse a value that can be ``None``, ``-`` (stdin), ``@/path``, or
+    a JSON literal. Raises :class:`ValueError` on parse failure."""
+    if value is None:
+        return None
+    if value == "-":
+        raw = sys.stdin.read()
+    elif value.startswith("@"):
+        path = Path(value[1:])
+        raw = path.read_text()
+    else:
+        raw = value
+    return json.loads(raw)
+
+
+def _coerce_client(value: Any) -> Any:
+    from regulog_core import ClientProfile
+
+    if value is None:
+        return ClientProfile()
+    if isinstance(value, dict):
+        return ClientProfile(**value)
+    raise ValueError("client profile must be a JSON object")
+
+
+def _resolve_regulations(
+    rules_pack: Optional[str],
+    rules_file: Optional[Path],
+) -> List[Dict[str, Any]]:
+    from regulog_core import get_rule_pack
+
+    if rules_pack and rules_file:
+        raise ValueError("supply --rules-pack OR --rules-file, not both")
+    if rules_file is not None:
+        if not rules_file.exists():
+            raise ValueError(f"rules file not found: {rules_file}")
+        data = json.loads(rules_file.read_text())
+        if isinstance(data, dict) and "regulations" in data:
+            return list(data["regulations"])
+        if isinstance(data, list):
+            return list(data)
+        raise ValueError("rules file must be a JSON list or dict with 'regulations' key")
+    if rules_pack:
+        pack = get_rule_pack(rules_pack)
+        if isinstance(pack, dict) and "regulations" in pack:
+            return list(pack["regulations"])
+        if hasattr(pack, "regulations"):
+            return list(pack.regulations)
+        raise ValueError(
+            f"rule pack {rules_pack!r} did not expose a 'regulations' attribute or key"
+        )
+    return []
+
+
+def _result_to_dict(result: Any) -> Dict[str, Any]:
+    try:
+        return asdict(result)
+    except TypeError:
+        # Already a plain dict-like object.
+        return dict(result)
+
+
+def verify(
+    ctx: typer.Context,
+    client: Optional[str] = typer.Option(
+        None,
+        "--client",
+        help="Client profile JSON: literal, @path, or - for stdin.",
+    ),
+    promotion: Optional[str] = typer.Option(
+        None,
+        "--promotion",
+        help="Promotion JSON: literal, @path, or - for stdin (optional).",
+    ),
+    scenario: Optional[str] = typer.Option(
+        None,
+        "--scenario",
+        help="Free-text scenario describing the recommendation under review.",
+    ),
+    rules_pack: Optional[str] = typer.Option(
+        None,
+        "--rules-pack",
+        help="Identifier of an installed rule pack (entry-point regulog.rule_packs).",
+    ),
+    rules_file: Optional[Path] = typer.Option(
+        None,
+        "--rules-file",
+        help="Path to a JSON file with a list of regulations.",
+    ),
+    top_k: int = typer.Option(5, "--top-k", help="Top-K hint when a search tool is wired."),
+    domain: str = typer.Option("financial_services", "--domain"),
+    json_flag: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
+    persist: Optional[Path] = typer.Option(
+        None,
+        "--persist",
+        help="Directory to write a proof record JSON via regulog_core.write_proof.",
+    ),
+) -> None:
+    """Run the verifier and exit with the policy code."""
+    settings = ctx.obj.get("settings") if ctx.obj else None
+    json_output = json_flag or bool(settings and settings.json_output)
+
+    try:
+        client_payload = _load_json_arg(client)
+        promotion_payload = _load_json_arg(promotion)
+        client_profile = _coerce_client(client_payload)
+    except (json.JSONDecodeError, ValueError, OSError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
+
+    if not scenario:
+        if isinstance(promotion_payload, dict):
+            scenario = (
+                promotion_payload.get("scenario")
+                or promotion_payload.get("text")
+                or json.dumps(promotion_payload)
+            )
+        else:
+            scenario = ""
+
+    try:
+        regulations = _resolve_regulations(rules_pack, rules_file)
+    except (ValueError, KeyError, json.JSONDecodeError, OSError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
+
+    from regulog_core import ComplianceVerifier, make_proof_record, write_proof
+
+    verifier = ComplianceVerifier()
+
+    async def _run() -> Any:
+        return await verifier.verify(
+            scenario=scenario or "",
+            client_profile=client_profile,
+            domain=domain,
+            top_k=top_k,
+            regulations=regulations,
+        )
+
+    result = asyncio.run(_run())
+    result_dict = _result_to_dict(result)
+
+    if persist is not None:
+        record = make_proof_record(
+            inputs={
+                "client": client_payload,
+                "scenario": scenario,
+                "promotion": promotion_payload,
+                "regulations": regulations,
+                "domain": domain,
+            },
+            verdict=result_dict,
+            rule_pack_digests={"resolved": rules_pack or (str(rules_file) if rules_file else "")},
+            regulog_version="0.3.0",
+        )
+        write_proof(record, persist)
+
+    if json_output:
+        print_json(result_dict)
+    else:
+        _render_result(result_dict)
+
+    if not result_dict.get("compliant", False):
+        raise typer.Exit(EXIT_NON_COMPLIANT)
+
+
+def _render_result(result: Dict[str, Any]) -> None:
+    table = Table(title="regulog verify", show_header=True, header_style="bold")
+    table.add_column("field")
+    table.add_column("value")
+
+    compliant = result.get("compliant", False)
+    escalation = result.get("escalation_required", False)
+    table.add_row("compliant", "yes" if compliant else "no")
+    table.add_row("escalation_required", "yes" if escalation else "no")
+    table.add_row("proof_id", str(result.get("proof_id", "")))
+    table.add_row("regulations_cited", ", ".join(result.get("regulations_cited", []) or []))
+    table.add_row("violations", str(len(result.get("violations", []) or [])))
+    table.add_row("principle_assessments", str(len(result.get("principle_assessments", []) or [])))
+    table.add_row("verification_time_ms", str(result.get("verification_time_ms", 0)))
+    print_rich(table)
+
+    violations = result.get("violations") or []
+    if violations:
+        vt = Table(title="violations", show_header=True, header_style="bold red")
+        vt.add_column("#")
+        vt.add_column("predicate")
+        vt.add_column("args")
+        for i, v in enumerate(violations, start=1):
+            if isinstance(v, dict):
+                vt.add_row(
+                    str(i),
+                    str(v.get("predicate", "")),
+                    str(v.get("args", v)),
+                )
+            else:
+                vt.add_row(str(i), "(opaque)", str(v))
+        print_rich(vt)
+
+    assessments = result.get("principle_assessments") or []
+    if assessments:
+        at = Table(title="principle assessments", show_header=True, header_style="bold yellow")
+        at.add_column("principle")
+        at.add_column("confidence")
+        at.add_column("escalation")
+        at.add_column("clusters")
+        for a in assessments:
+            clusters = ""
+            ca_list = a.get("cluster_assessments") or []
+            if ca_list:
+                clusters = ", ".join(
+                    f"{c.get('name', '')}={c.get('confidence_score', 0):.2f}"
+                    for c in ca_list
+                )
+            at.add_row(
+                str(a.get("principle_id", "")),
+                f"{a.get('confidence_score', 0):.2f}",
+                "yes" if a.get("escalation_required") else "no",
+                clusters,
+            )
+        print_rich(at)
+
+
+__all__ = ["verify"]

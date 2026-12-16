@@ -1,0 +1,121 @@
+# regulog — uv workspace root.
+#
+# This file does not declare a project. It is a pure workspace declaration
+# pointing at every package under `packages/*`. Each member is a
+# fully-formed PEP 621 distribution with its own pyproject.toml, version,
+# changelog, and tests. Run `uv sync --all-packages` to install every
+# member in editable mode.
+#
+# Public members (importable name in parens):
+#   regulog-core            (regulog_core)         verification kernel — pure-Python, no ML deps
+#   regulog-search          (regulog_search)       retrieval (ZVector + predicate signatures)
+#   regulog-runtime         (regulog_runtime)      dual-engine reasoning (Soufflé + Squirrel)
+#   regulog-llm             (regulog_llm)          OpenAI / Ollama provider adapters
+#   regulog-pipeline        (regulog_pipeline)     PDF → rules agent pipeline + squirrel objects
+#   regulog-integrations    (regulog_integrations) framework adapters (LangChain / LangGraph / CrewAI / AutoGen / Claude SDK)
+#   regulog-cli             (regulog_cli)          unified Typer CLI (console script: `regulog`)
+#   regulog-server          (regulog_server)       FastAPI request-path service (console script: `regulog-server`)
+#   regulog                 (regulog)              meta-package — installs every member
+#
+# Domain rule packs are separate distributions discovered through the
+# `regulog.rule_packs` entry-point group; none ship in this repository.
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+regulog-core         = { workspace = true }
+regulog-search       = { workspace = true }
+regulog-runtime      = { workspace = true }
+regulog-llm          = { workspace = true }
+regulog-pipeline     = { workspace = true }
+regulog-integrations = { workspace = true }
+regulog-cli          = { workspace = true }
+regulog-server       = { workspace = true }
+regulog              = { workspace = true }
+
+# ---------------------------------------------------------------------------
+# Repo-wide tooling defaults — each package can override in its own pyproject.
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+extend-exclude = ["docs/examples/*.py"]
+
+[tool.ruff.lint]
+# Pyflakes + pycodestyle errors. Line length is left to the formatter.
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["E402", "F401", "F841"]  # smoke tests import names only to check they exist
+
+[tool.black]
+line-length = 100
+target-version = ['py39', 'py310', 'py311', 'py312']
+include = '\.pyi?$'
+extend-exclude = '''
+/(
+  \.eggs
+  | \.git
+  | \.hg
+  | \.mypy_cache
+  | \.tox
+  | \.venv
+  | build
+  | dist
+  | target
+)/
+'''
+
+[tool.isort]
+profile = "black"
+multi_line_output = 3
+line_length = 100
+known_first_party = [
+    "regulog_core",
+    "regulog_search",
+    "regulog_runtime",
+    "regulog_llm",
+    "regulog_pipeline",
+    "regulog_integrations",
+    "regulog_cli",
+    "regulog_server",
+]
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+warn_unreachable = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "dspy.*",
+    "sentence_transformers.*",
+    "spacy.*",
+    "pdfplumber.*",
+    "pypdf2.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = "-ra -q --strict-markers --strict-config --import-mode=importlib"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "integration: marks tests as integration tests",
+    "unit: marks tests as unit tests",
+    "requires_gpu: marks tests that require GPU",
+    "requires_internet: marks tests that require internet connection",
+]

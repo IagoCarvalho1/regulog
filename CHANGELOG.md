@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to this repository are recorded here. Each package under
+`packages/` also keeps its own `CHANGELOG.md` with package-level detail.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+packages use [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Nothing
+has been published to PyPI or crates.io yet.
+
+## [Unreleased]
+
+### Changed (breaking)
+- **Renamed to regulog.** Distributions are now `regulog-*`,
+  imports are `regulog_*`, the CLI is `regulog` and the server is
+  `regulog-server`, the Rust crate is `regulog-core`, environment variables use the
+  `REGULOG_` prefix, entry-point groups are `regulog.rule_packs` /
+  `regulog.scenario_suites`, and proof IDs start `REGULOG-`.
+
+### Added
+- Finance examples: `examples/finance/promotion_gate.py` (block a non-compliant
+  cryptoasset promotion before an AI adviser sends it) and
+  `examples/finance/langgraph_adviser.py` (LangGraph adapter, no LLM needed).
+- Logo, README screenshots and `scripts/screenshots/generate.py` to regenerate them.
+- Community files for the public repository: `CODE_OF_CONDUCT.md` (Contributor
+  Covenant 2.1), `SECURITY.md`, issue and pull request templates, and this file.
+- Ruff configuration in the workspace root.
+- CI jobs for the Rust crate (`cargo test`, `cargo clippy`) and for ruff.
+
+### Changed
+- README and docs site rewritten to describe the v0.3 package layout and to state
+  plainly what is experimental: the keyword-driven demo verifier, the dual-engine
+  path that needs an LLM, the prototype Rust crate, and that no package is on PyPI.
+- Docs pages now use `regulog_*` import paths instead of the pre-0.3 `regulog.*` ones.
+- Makefile targets now run the uv workspace and the Rust crate.
+
+### Fixed
+- `regulog-core` (Rust): test module compiles again; usearch insertion no longer
+  segfaults (capacity is reserved before `add`).
+- `regulog-pipeline`: four agents referenced `AgentResult` without importing it.
+- `scripts/index_regulations.py` imports from `regulog_search`.
+- `regulog-runtime` audit output no longer hard-codes `court_defensible`,
+  `regulatory_examination_ready` and `mathematical_certainty` as true.
+
+### Removed
+- Healthcare examples and other material outside regulated finance.
+- Scripts and docs that pointed at code that no longer exists.
+
+## [0.3.0] - 2026-04-30
+
+### Changed
+- (As an internal prototype.) Split the monolithic package into a uv workspace of independently
+  versioned packages: `regulog-core`, `regulog-search`, `regulog-runtime`, `regulog-llm`,
+  `regulog-pipeline`, `regulog-integrations`, `regulog-cli`, `regulog-server` and the `regulog`
+  meta-package. See each package's `CHANGELOG.md`.

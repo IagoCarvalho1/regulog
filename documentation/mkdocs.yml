@@ -1,0 +1,110 @@
+site_name: regulog Documentation
+site_description: Compliance verification for AI agents - framework adapters, dual-engine Datalog runtime, rule ingestion
+site_url: https://docs.esploro.group/regulog/
+repo_url: https://github.com/esploro-group/regulog
+repo_name: esploro-group/regulog
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+  - tags
+
+markdown_extensions:
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - admonition
+  - pymdownx.details
+  - attr_list
+  - md_in_html
+  - def_list
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Getting Started:
+    - Installation: getting-started/installation.md
+    - Quick Start: getting-started/quickstart.md
+    - First Verification: getting-started/first-verification.md
+  - User Guide:
+    - Core Concepts: user-guide/core-concepts.md
+    - Document Processing: user-guide/document-processing.md
+    - Compliance Verification: user-guide/compliance-verification.md
+    - Semantic Search: user-guide/semantic-search.md
+  - Components:
+    - RegulogEngine: components/regulog-engine.md
+    - Squirrel Objects: components/squirrel-objects.md
+    - Document Processor: components/document-processor.md
+    - Two-Level Search: components/two-level-search.md
+    - Agent Framework: components/agent-framework.md
+  - Architecture:
+    - Overview: architecture/overview.md
+    - Workspace structure: architecture/workspace.md
+    - Dual-Engine Design: architecture/dual-engine.md
+    - Predicate-Signature Index: architecture/predicate-signature-index.md
+    - Extending regulog: architecture/extending-regulog.md
+  - Integrations:
+    - Overview: integrations/index.md
+    - LangChain: integrations/langchain.md
+    - LangGraph: integrations/langgraph.md
+    - CrewAI: integrations/crewai.md
+    - AutoGen: integrations/autogen.md
+    - Claude Agent SDK: integrations/claude-sdk.md
+  - Examples:
+    - FCA Compliance Bot: examples/fca-compliance-bot.md
+    - Multi-Document Processing: examples/multi-document-processing.md
+  - Reference:
+    - Configuration: reference/configuration.md
+    - CLI Commands: reference/cli-commands.md
+    - Backends: reference/backends.md
+    - Tools: reference/tools.md
+    - Agent SDK Config: reference/agent-sdk.md
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/esploro-group/regulog
+  generator: false
+
+copyright: Licensed under MIT or Apache-2.0, at your option.
