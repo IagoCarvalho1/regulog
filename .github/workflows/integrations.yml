@@ -1,9 +1,10 @@
 name: Integrations
 
 # Runs each framework adapter's end-to-end tests with only that framework's
-# extra installed: once with the versions in uv.lock, and once with the
-# newest framework release, so a framework release that breaks an adapter
-# shows up here (also weekly, with no push).
+# extra installed: once with the versions in uv.lock, and once resolved fresh
+# (no lockfile) as a user would install it, which picks up the newest
+# framework release. A framework release that breaks an adapter shows up
+# here, on every push and weekly.
 
 on:
   push:
@@ -31,11 +32,11 @@ jobs:
         resolution: [locked, latest]
         python: ["3.12"]
         include:
-          - { framework: langchain, upgrade: "langchain langchain-core langchain-community" }
-          - { framework: langgraph, upgrade: "langgraph langgraph-prebuilt langchain-core" }
-          - { framework: crewai, upgrade: "crewai" }
-          - { framework: autogen, upgrade: "autogen-agentchat autogen-core autogen-ext" }
-          - { framework: claude, upgrade: "claude-agent-sdk" }
+          - { framework: langchain, packages: "langchain langchain-core" }
+          - { framework: langgraph, packages: "langgraph langgraph-prebuilt langchain-core" }
+          - { framework: crewai, packages: "crewai" }
+          - { framework: autogen, packages: "autogen-agentchat autogen-core autogen-ext" }
+          - { framework: claude, packages: "claude-agent-sdk" }
     env:
       # The tests run offline; make sure no real key is ever picked up.
       OPENAI_API_KEY: ""
@@ -51,19 +52,20 @@ jobs:
         run: >
           uv sync --locked --package regulog-integrations
           --extra ${{ matrix.framework }} --extra dev
-      - name: Install regulog-integrations[${{ matrix.framework }}] (newest framework release)
+      - name: Install regulog-integrations[${{ matrix.framework }}] (newest release, no lockfile)
         if: matrix.resolution == 'latest'
+        # As a user would: resolve the extra fresh instead of from uv.lock.
         run: |
-          args=""
-          for p in ${{ matrix.upgrade }}; do args="$args --upgrade-package $p"; done
-          uv sync --package regulog-integrations --extra ${{ matrix.framework }} --extra dev $args
+          uv venv --python ${{ matrix.python }}
+          uv pip install -e packages/regulog-core -e packages/regulog-search \
+            -e "packages/regulog-integrations[${{ matrix.framework }}]" pytest pytest-asyncio
       - name: Framework versions under test
         run: |
-          pkgs="${{ matrix.upgrade }}"
+          pkgs="${{ matrix.packages }}"
           uv pip list | grep -iE "^(${pkgs// /|}) "
       - name: End-to-end tests (no skips allowed)
         run: >
-          uv run pytest -rs
+          .venv/bin/python -m pytest -rs
           packages/regulog-integrations/tests/test_gate.py
           packages/regulog-integrations/tests/test_e2e_${{ matrix.framework }}.py
           packages/regulog-integrations/tests/test_docs.py
@@ -71,7 +73,7 @@ jobs:
           --junitxml=report.xml
       - name: Fail if the framework's tests were skipped
         run: |
-          uv run python - <<'PY'
+          .venv/bin/python - <<'PY'
           import xml.etree.ElementTree as ET
           suite = ET.parse("report.xml").getroot()
           skipped = [

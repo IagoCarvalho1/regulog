@@ -36,6 +36,7 @@ class FakeCLI(Transport):
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.pending: dict = {}
         self.initialize: dict = {}
+        self.mcp_sessions: dict = {}
 
     async def connect(self):
         pass
@@ -85,12 +86,31 @@ class FakeCLI(Transport):
         assert resp["subtype"] == "success", resp
         return resp["response"]
 
-    async def mcp(self, server, method, params=None):
-        """What the CLI sends to call an in-process SDK MCP server."""
-        resp = await self.request("mcp_message", server_name=server, message={
-            "jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+    async def _mcp_send(self, server, message):
+        resp = await self.request("mcp_message", server_name=server, message=message)
         assert resp["subtype"] == "success", resp
         return resp["response"]["mcp_response"]
+
+    async def mcp(self, server, method, params=None):
+        """What the CLI sends to call an in-process SDK MCP server.
+
+        Like the CLI's MCP client, open the session first (``initialize``,
+        then ``notifications/initialized``); newer SDKs reject requests on a
+        session that was never initialised.
+        """
+        if server not in self.mcp_sessions:
+            init = await self._mcp_send(server, {
+                "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+                    "protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": {"name": "fake-cli", "version": "0"}}})
+            assert "result" in init, init
+            await self._mcp_send(server, {"jsonrpc": "2.0",
+                                          "method": "notifications/initialized"})
+            self.mcp_sessions[server] = 0
+        self.mcp_sessions[server] += 1
+        return await self._mcp_send(server, {
+            "jsonrpc": "2.0", "id": self.mcp_sessions[server],
+            "method": method, "params": params or {}})
 
     async def _turn(self):
         try:

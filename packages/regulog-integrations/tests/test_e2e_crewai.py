@@ -34,8 +34,11 @@ class ScriptedLLM(BaseLLM):
         self.calls += 1
         turn = self.turns.pop(0)
         if "{observation}" in turn:
-            last = messages[-1]["content"] if isinstance(messages, list) else messages
-            observation = last.split("Observation:", 1)[-1].strip()
+            # The newest message carrying the tool result (CrewAI may append an
+            # instruction after it).
+            texts = [m["content"] for m in messages] if isinstance(messages, list) else [messages]
+            last = next(t for t in reversed(texts) if "Observation:" in (t or ""))
+            observation = last.rsplit("Observation:", 1)[-1].strip()
             turn = turn.replace("{observation}", observation)
         return turn
 
