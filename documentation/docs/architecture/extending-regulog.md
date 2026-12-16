@@ -75,8 +75,8 @@ Five rules for adapters that have held up in production:
 1. **`pytest.importorskip` your framework.** Your adapter must not crash imports for users who do not install your framework.
 2. **Accept an optional `verifier=` argument.** Tests will substitute their own.
 3. **Translate at the boundary, not in the middle.** Build the `ClientProfile` once; never pass framework objects deeper than the adapter file.
-4. **Return a plain dict** with the same four keys (`compliant`, `violations`, `regulations_cited`, `proof_id`). Other adapters use those names; tools that consume adapter output rely on the shape being uniform.
-5. **Add an integration test** in `tests/integration/test_<framework>_adapter_integration.py` that exercises the real framework runtime, not mocks. The five existing adapter tests are templates.
+4. **Return the shared result dict.** Call `regulog_integrations.base.verify_payload`: it returns the same dict every adapter returns, and fails closed (an `escalated` result) instead of raising.
+5. **Add an end-to-end test** in `packages/regulog-integrations/tests/test_e2e_<framework>.py` that builds a real agent in the framework, driven by the framework's own offline or scripted model, and shows a blocked, a released and a fail-closed case. The five existing `test_e2e_*.py` files are templates. Add the framework to the matrix in `.github/workflows/integrations.yml`.
 
 ### Wire it into the package
 

@@ -2,6 +2,26 @@
 
 All notable changes to `regulog-integrations` are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `regulog_integrations.base.ComplianceGate`: `gate.guard(fn)` wraps an action so it only runs when regulog releases it; works as a LangChain, LangGraph `ToolNode`, CrewAI or AutoGen tool. Also `verify_payload`, `format_verdict`, `ComplianceBlocked`.
+- Claude Agent SDK: `RegulogToolGuard`, a `PreToolUse` hook that denies a tool call unless regulog releases it. `RegulogMcpServer.sdk_server()` builds a real in-process MCP server (`create_sdk_mcp_server`); `RegulogAgentOptions(mcp_server=..., guard=...)` wires both in.
+- CrewAI: `RegulogComplianceCrewTool` and `RegulogSearchCrewTool`.
+- End-to-end tests for every adapter against the real framework, with offline or scripted models (`tests/test_e2e_*.py`), a test that runs every snippet in the integration docs (`tests/test_docs.py`), and a per-framework CI workflow that also tests each framework's newest release.
+
+### Changed
+- AutoGen: ported to `autogen-agentchat` 0.4+ (`compliance_tools()`, `RegulogComplianceAssistant(model_client=...)`). The `autogen` extra installs `autogen-agentchat` and `autogen-ext` instead of `pyautogen`. `register_compliance_tools` is removed. Fixes #22.
+- LangChain: the tools have argument schemas; call them with `invoke` / `ainvoke`. The convenience `run(...)` methods are removed (they broke `BaseTool.invoke`); `RegulogComplianceTool.averify(...)` replaces the direct call.
+- `RegulogAgentOptions`: `model` defaults to the Claude Code default (was `llama3.3:latest`), `continue_conversation` and `permission_mode` keep the SDK defaults (were `True` and `"acceptEdits"`), and `OLLAMA_*` variables are no longer copied into the session environment.
+- The `claude` extra requires `claude-agent-sdk>=0.1.63` (the first release with the `skills` option).
+- Every adapter fails closed: a verifier or search error gives an `escalated`, non-compliant result instead of raising.
+
+### Fixed
+- LangChain: `tool.invoke()` raised `TypeError`, and the model was shown a single `kwargs` argument, so the scenario never reached the verifier.
+- CrewAI: `ComplianceCrew` never gave its agent the regulog tools and dropped `kickoff(inputs=...)`, so the model answered without running regulog.
+- `RegulogAgentOptions.for_demo(max_turns=...)` raised `TypeError`.
+
 ## [0.3.0] — 2026-04-30
 
 ### Added

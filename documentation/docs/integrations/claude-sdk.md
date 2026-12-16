@@ -1,168 +1,96 @@
 # Claude Agent SDK
 
-> Expose regulog as MCP tools for the [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk), with a pre-configured options preset that bundles the four regulog skills.
+> A `PreToolUse` hook that denies a tool call unless regulog releases it, regulog's tools as an in-process MCP server, and an options preset that wires both into a [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk) session.
 
-This is the deepest integration in the regulog package — the Claude Agent SDK is the path Anthropic recommends for production agent applications, and regulog ships both the tool surface and the skill bundles needed for a turnkey regulatory advisor.
+Tested with `claude-agent-sdk` 0.1.71, at the SDK boundary: a real `ClaudeSDKClient` session in which a scripted transport plays the Claude Code CLI's side of the control protocol. The SDK's own hook registry, control-protocol handler and MCP server run; no CLI and no API key are used. Not exercised: Claude choosing a tool, and the CLI applying the `deny` decision. See the [compatibility matrix](index.md#compatibility).
 
 ---
 
 ## Install
 
-The `claude_agent_sdk` package is bundled with regulog's core dependencies — no extra install needed for the adapter to import. To run an actual agent, install the SDK alongside your provider credentials:
-
 ```bash
-pip install regulog                       # adapter is bundled
-# claude_agent_sdk + provider creds set per Anthropic SDK docs
+pip install "regulog-integrations[claude]"    # claude-agent-sdk>=0.1.63, Python 3.10+
 ```
 
-Source: [`regulog/integrations/claude_sdk.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/claude_sdk.py), [`regulog/agent_sdk/config.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/agent_sdk_config.py), and the four skill packs in [`.claude/skills/`](https://github.com/esploro-group/regulog/tree/main/.claude/skills).
+A live session also needs the Claude Code CLI and credentials, per the SDK docs.
+
+Source: [`regulog_integrations/claude_sdk.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/claude_sdk.py), [`regulog_integrations/agent_sdk_config.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/agent_sdk_config.py).
+
+The snippets on this page run in order from the repo root (they are executed by `tests/test_docs.py`), except those marked as needing a live LLM.
 
 ---
 
-## Quick example
+## Guard tool calls: `RegulogToolGuard`
 
 ```python
-import asyncio
-from regulog_search import ZVectorSearchTool
-from regulog_core import ComplianceVerifier
+import json
+from regulog_integrations.base import ComplianceGate
+from regulog_integrations.claude_sdk import RegulogToolGuard
+
+rules = json.load(open("examples/data/fca_sample_regulations.json"))
+gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2, "is_retail": True})
+
+guard = RegulogToolGuard(
+    gate=gate,
+    matcher="mcp__broker__place_order",  # SDK matcher syntax, e.g. "Bash|Write"
+    describe=lambda tool_name, args: f"Buy £{args['amount']:,} of {args['product']}",
+)
+
+# What the SDK calls before the CLI runs a matching tool:
+decision = await guard(
+    {"hook_event_name": "PreToolUse", "tool_name": "mcp__broker__place_order",
+     "tool_input": {"product": "Bitcoin", "amount": 50000}},
+    "toolu_1", None,
+)
+print(decision["hookSpecificOutput"]["permissionDecision"])        # deny
+print(decision["hookSpecificOutput"]["permissionDecisionReason"])  # BLOCKED ... [COBS_22_2_1R] ... Proof ID
+```
+
+The hook denies the call unless the verdict is `released`; an unknown product, a malformed input or a verifier error also denies it. A released call gets no permission decision, so your session's own permission rules still apply, and the proof ID is passed back as `additionalContext`. `describe(tool_name, tool_input)` returns the scenario to verify; by default it is the input's `scenario` field, or the tool name and JSON input.
+
+`guard.hooks()` is the `hooks=` mapping for `ClaudeAgentOptions`; `guard.hook_matcher()` is the single `HookMatcher`.
+
+## regulog's tools over MCP: `RegulogMcpServer`
+
+```python
 from regulog_integrations.claude_sdk import RegulogMcpServer
-from regulog_integrations.agent_sdk_config import RegulogAgentOptions
 
-search = ZVectorSearchTool(); search.load_regulations(open_regulations_json())
-verifier = ComplianceVerifier(search_tool=search)
+server = RegulogMcpServer(regulations=rules)
+print(server.allowed_tools())
+# ['mcp__regulog__regulation_search', 'mcp__regulog__compliance_verify', 'mcp__regulog__grounded_response']
 
-server = RegulogMcpServer(search_tool=search, verifier=verifier)
-tools = server.get_tools()       # {regulation_search, compliance_verify, grounded_response}
-
-# Direct invocation (e.g. from a Claude Code skill or test):
-result = asyncio.run(tools["compliance_verify"](
-    scenario="I want to invest £50,000 in Bitcoin",
-    client_profile={"knowledge_score": 2, "is_retail": True},
-))
-print(result["compliant"], result["proof_id"])
-
-# Use the preset options for a full Claude Agent SDK session:
-options = RegulogAgentOptions.for_demo().to_sdk_options()
-# from claude_agent_sdk import query
-# async for msg in query(prompt="...", options=options): ...
+verify = server.get_tools()["compliance_verify"]  # the same tools as plain async callables
+result = await verify(scenario="I want to invest £50,000 in Bitcoin",
+                      client_profile={"knowledge_score": 2, "is_retail": True})
+print(result["verdict"], result["regulations_cited"], result["proof_id"])
 ```
 
-Runnable end-to-end as [`examples/claude_sdk_advisor.ipynb`](https://github.com/esploro-group/regulog/blob/main/examples/claude_sdk_advisor.ipynb).
+`RegulogMcpServer(search_tool=None, verifier=None, regulations=None, client_profile=None, name="regulog")`. `sdk_server()` returns the `McpSdkServerConfig` built with `claude_agent_sdk.create_sdk_mcp_server`; tools return their result as JSON text, and an exception as an `is_error` result.
 
----
-
-## API reference
-
-### `RegulogMcpServer`
-
-A lightweight MCP-compatible tool registry. Three async tools are registered automatically:
-
-| Tool | Signature | Returns |
+| Tool | Arguments | Returns |
 | --- | --- | --- |
-| `regulation_search` | `(query: str, top_k: int = 5)` | `list[dict]` |
-| `compliance_verify` | `(scenario: str, client_profile: dict)` | `dict` |
-| `grounded_response` | `(compliance_result: dict)` | `str` |
+| `regulation_search` | `query`, `top_k` | list of `{id, title, text, authority}` |
+| `compliance_verify` | `scenario`, `client_profile` | the result dict; never raises |
+| `grounded_response` | `compliance_result` | text with the verdict, cited regulation IDs and the proof ID |
+
+## Put it together: `RegulogAgentOptions`
 
 ```python
-server = RegulogMcpServer(search_tool=..., verifier=...)
-tools = server.get_tools()           # returns a copy of the registry
+from regulog_integrations.claude_sdk import RegulogAgentOptions
+
+options = RegulogAgentOptions(mcp_server=server, guard=guard).to_sdk_options()
+print(options.allowed_tools, list(options.hooks))
 ```
 
-Each callable carries `_is_regulog_tool = True` (the `@regulog_tool` marker) so external code can filter for regulog tools.
-
-The implementation is intentionally minimal: tools are pure async callables you can invoke directly, register with an MCP transport, or expose via Anthropic's tool-use API. No transport is started by `RegulogMcpServer` — wiring it to an actual MCP server is the caller's choice (typically through `claude_agent_sdk`'s tool-registration helpers).
-
-### `regulog_tool` decorator
-
-Marks a function as a regulog tool:
-
+<!-- doctest: live-llm -->
 ```python
-from regulog_integrations.claude_sdk import regulog_tool
-
-@regulog_tool
-async def my_custom_tool(x: int) -> int:
-    return x + 1
-
-assert my_custom_tool._is_regulog_tool is True
-```
-
-Combine with the Claude Agent SDK's `@tool` decorator when wiring into an MCP server.
-
-### `RegulogAgentOptions`
-
-Pre-configured wrapper around `claude_agent_sdk.ClaudeAgentOptions`:
-
-```python
-RegulogAgentOptions(
-    system_prompt: str | None = None,             # default: regulatory advisor prompt
-    model: str | None = None,                     # default: $OLLAMA_MODEL or "llama3.3:latest"
-    max_turns: int | None = None,                 # default: 50 (20 with for_demo)
-    session_id: str | None = None,
-    cwd: Path | None = None,
-    skills: list[str] | None = None,              # default: the four regulog skills below
-    extra_env: dict[str, str] | None = None,
-)
-```
-
-Constants:
-
-- `DEFAULT_SYSTEM_PROMPT` — instructs the agent to retrieve regulations, generate a formal proof, execute it, and ground the response in proof elements before answering.
-- `for_demo(**kwargs)` — class-method preset with `max_turns=20`.
-
-Conversion: `options.to_sdk_options()` returns a `ClaudeAgentOptions` ready to pass to `claude_agent_sdk.query(...)`.
-
-The default `skills` list pulls in the four bundled skill packs:
-
-| Skill | Purpose |
-| --- | --- |
-| `regulation-retriever` | Semantic search over regulations using `ZVectorSearchTool` |
-| `compliance-proof-generator` | LLM-driven generation of Datalog + Squirrel proof code for a scenario |
-| `proof-executor` | Run generated proof code through both engines and compare for consensus |
-| `response-grounding` | Format a final response that ties every claim to a proof element or regulation ID |
-
-These skills live in `.claude/skills/` in the regulog repo; install them into a project's Claude Code workspace to make them available to the agent.
-
----
-
-## Patterns and recipes
-
-### Run a Claude Agent SDK session with regulog skills
-
-```python
-import asyncio
 from claude_agent_sdk import query
-from regulog_integrations.agent_sdk_config import RegulogAgentOptions
 
-options = RegulogAgentOptions.for_demo()
-sdk_options = options.to_sdk_options()
-
-async def run():
-    async for message in query(
-        prompt="Can my client invest £50k in Bitcoin? Knowledge score 2, retail.",
-        options=sdk_options,
-    ):
-        print(message)
-
-asyncio.run(run())
+async for message in query(prompt="Can my client put £50,000 into Bitcoin?", options=options):
+    print(message)
 ```
 
-The agent will use the four regulog skills in sequence: retrieve → generate proof → execute → ground.
-
-### Use the MCP server inside Claude Code
-
-Register the tools as an MCP server in your Claude Code workspace. The simplest approach is to run a small wrapper script that exposes `RegulogMcpServer.get_tools()` over MCP's stdio transport — see [`examples/claude_sdk_advisor.ipynb`](https://github.com/esploro-group/regulog/blob/main/examples/claude_sdk_advisor.ipynb) for the runnable pattern.
-
-### Override the system prompt for a domain
-
-```python
-options = RegulogAgentOptions(
-    system_prompt="You are a compliance assistant for a UK retail investment platform...",
-    skills=["regulation-retriever", "compliance-proof-generator", "proof-executor"],
-    max_turns=10,
-)
-```
-
-Drop `response-grounding` from the skill list when the agent's downstream output is consumed by another system rather than displayed to a human.
+See [Reference → Agent SDK config](../reference/agent-sdk.md) for every option.
 
 ---
 
@@ -170,25 +98,13 @@ Drop `response-grounding` from the skill list when the agent's downstream output
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ImportError: claude_agent_sdk` | SDK not installed. | `pip install claude-agent-sdk` (provider credentials configured per Anthropic docs). |
-| `RegulogMcpServer().get_tools()` is empty | You subclassed and overrode `_register_tools` without calling super. | Either call `super()._register_tools()` or re-register the three tools manually. |
-| Skills not picked up by the agent | `.claude/skills/` not present in the project's CWD. | Run from the regulog repo root, or copy the skill packs into your project's `.claude/skills/`. |
-| `for_demo` returns `max_turns=20` but I need more | It's a preset; pass `max_turns=` explicitly to `RegulogAgentOptions(...)` or `for_demo(max_turns=...)`. | — |
-
----
+| `ImportError: claude-agent-sdk is not installed` | Extra not installed, or Python 3.9. | `pip install "regulog-integrations[claude]"` on Python 3.10+. |
+| `TypeError: ... unexpected keyword argument 'skills'` | `claude-agent-sdk` older than 0.1.63. | Upgrade the SDK. |
+| The guard never fires | `matcher` does not match the tool name. | MCP tools are named `mcp__<server>__<tool>`. |
+| Skills not picked up | `.claude/skills/` is not in the session's `cwd`. | Run from the regulog repo root, or copy the skill packs into your project. |
 
 ## Tests
 
 ```bash
-pytest tests/integration/test_claude_sdk_adapter_integration.py -v
+uv run pytest packages/regulog-integrations/tests/test_e2e_claude.py
 ```
-
-The integration test covers seven cases: tool surface (set membership, `_is_regulog_tool` markers, async-callable check), tool execution (search returns loaded regs, verify flags novice crypto, grounded response cites the proof ID), and `RegulogAgentOptions.for_demo` correctness (skills, max-turns, prompt, round-trip to `ClaudeAgentOptions`).
-
----
-
-## Reading next
-
-- [Architecture → Overview](../architecture/overview.md) — where the SDK adapter fits.
-- [Architecture → Extending regulog](../architecture/extending-regulog.md) — adding new MCP tools to the registry.
-- Source: [`integrations/claude_sdk.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/claude_sdk.py), [`agent_sdk/config.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/agent_sdk_config.py), [`.claude/skills/`](https://github.com/esploro-group/regulog/tree/main/.claude/skills).

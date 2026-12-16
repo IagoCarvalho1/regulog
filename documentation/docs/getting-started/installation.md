@@ -39,25 +39,37 @@ Install with specific framework support:
 === "LangChain"
 
     ```bash
-    pip install "regulog[langchain]"
+    pip install "regulog-integrations[langchain]"
     ```
 
 === "LangGraph"
 
     ```bash
-    pip install "regulog[langgraph]"
+    pip install "regulog-integrations[langgraph]"
     ```
 
 === "CrewAI"
 
     ```bash
-    pip install "regulog[crewai]"
+    pip install "regulog-integrations[crewai]"
+    ```
+
+=== "AutoGen"
+
+    ```bash
+    pip install "regulog-integrations[autogen]"
+    ```
+
+=== "Claude Agent SDK"
+
+    ```bash
+    pip install "regulog-integrations[claude]"
     ```
 
 === "All Integrations"
 
     ```bash
-    pip install "regulog[all]"
+    pip install "regulog-integrations[all]"
     ```
 
 ---

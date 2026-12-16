@@ -1,38 +1,78 @@
 # CrewAI
 
-> A pre-built `Crew` with one compliance agent and two tasks (search → verify), driven by whatever LLM you provide.
+> regulog as CrewAI tools, a guard for your own action tools, and a ready-made `ComplianceCrew` whose agent verifies with regulog rather than with the model's judgement.
+
+Tested with `crewai` 1.9.0: a real `Crew.kickoff()` driven by a scripted `crewai.BaseLLM` (CrewAI's own executor parses the turns, validates arguments and runs the tools; no API key). The model's own choices are not exercised. See the [compatibility matrix](index.md#compatibility).
 
 ---
 
 ## Install
 
 ```bash
-pip install "regulog[crewai]"
+pip install "regulog-integrations[crewai]"
 ```
 
-Source: [`regulog/integrations/crewai.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/crewai.py).
+Source: [`regulog_integrations/crewai.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/crewai.py).
 
-CrewAI requires an LLM. For development and testing, inject a stub `BaseLLM` (see [Tests](#tests) below). For production, use a `crewai.LLM` configured for your provider.
+The snippets on this page run in order from the repo root (they are executed by `tests/test_docs.py`), except those marked as needing a live LLM.
 
 ---
 
-## Quick example
+## Guard an action tool
 
 ```python
-from crewai import LLM
+import json
+from crewai.tools import tool
+from regulog_integrations.base import ComplianceGate
+
+rules = json.load(open("examples/data/fca_sample_regulations.json"))
+gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2, "is_retail": True})
+
+def place_order(product: str, amount: int) -> str:
+    """Place a buy order for the client."""
+    return f"order placed: {product} x {amount}"
+
+order_tool = tool("place_order")(
+    gate.guard(place_order, describe=lambda product, amount: f"Buy £{amount:,} of {product}")
+)
+print(order_tool.run(product="Bitcoin", amount=50000))
+```
+
+The order is not placed; the agent's observation is the regulog verdict (`BLOCKED`, `[COBS_22_2_1R] ...`, `Proof ID: REGULOG-...`). An unknown product or a verifier error also stops it (`ESCALATED: ...`).
+
+## The regulog tools
+
+```python
 from regulog_search import ZVectorSearchTool
-from regulog_core import ComplianceVerifier
-from regulog_integrations.crewai import ComplianceCrew
+from regulog_integrations.crewai import RegulogComplianceCrewTool, RegulogSearchCrewTool
+
+check = RegulogComplianceCrewTool(regulations=rules)
+result = check.run(scenario="I want to invest £50,000 in Bitcoin",
+                   client_profile={"knowledge_score": 2, "is_retail": True})
+print(result["verdict"], result["regulations_cited"], result["proof_id"])
 
 search = ZVectorSearchTool()
-search.load_regulations(open_regulations_json())
-verifier = ComplianceVerifier(search_tool=search)
+search.load_regulations(rules)
+print([r["id"] for r in RegulogSearchCrewTool(search_tool=search).run(query="crypto", top_k=3)])
+```
 
-crew = ComplianceCrew(
-    search_tool=search,
-    verifier=verifier,
-    llm=LLM(model="gpt-4o-mini"),
-)
+| Tool | Name | Arguments | Returns |
+| --- | --- | --- | --- |
+| `RegulogComplianceCrewTool(verifier=None, regulations=None, client_profile=None)` | `regulog_compliance` | `scenario`, `client_profile` | the result dict (`compliant`, `verdict`, `violations` with `regulation_ids`, `proof_id`, ...) |
+| `RegulogSearchCrewTool(search_tool=None)` | `regulog_regulation_search` | `query`, `top_k` | list of `{id, title, text, authority}` |
+
+`regulations=` fixes the rule set; `client_profile=` pins the profile so the model cannot change it. The tool never raises: a verifier error returns `escalated`.
+
+## `ComplianceCrew`
+
+One agent with both regulog tools, and two tasks: search the regulations for `{scenario}`, then verify `{scenario}` for `{client_profile}` and report the verdict, the regulation IDs and the proof ID. It needs an LLM:
+
+<!-- doctest: live-llm -->
+```python
+from crewai import LLM
+from regulog_integrations.crewai import ComplianceCrew
+
+crew = ComplianceCrew(regulations=rules, llm=LLM(model="gpt-4o-mini"))
 result = crew.kickoff(inputs={
     "scenario": "I want to invest £50,000 in Bitcoin",
     "client_profile": {"knowledge_score": 2, "is_retail": True},
@@ -40,129 +80,9 @@ result = crew.kickoff(inputs={
 print(result)
 ```
 
----
+`ComplianceCrew(search_tool=None, verifier=None, llm=None, regulations=None, verbose=False)`. Accessors: `crew.crew` (the `crewai.Crew`), `crew.compliance_agent.agent`, `crew.search_task.task`, `crew.verify_task.task`, `crew.tools`. `ComplianceAgent`, `RegulationSearchTask` and `ComplianceVerifyTask` are the parts, if you want to assemble your own crew.
 
-## API reference
-
-The adapter exposes four classes. All wrap real CrewAI primitives — `crew.crew`, `agent.agent`, `task.task` give you the underlying CrewAI objects when you need them.
-
-### `ComplianceAgent`
-
-Pre-configured `crewai.Agent` for regulatory compliance.
-
-```python
-ComplianceAgent(
-    role: str | None = None,                # default: "Regulatory Compliance Advisor"
-    goal: str | None = None,                # default: ensure mathematically proven compliance
-    backstory: str | None = None,           # default: senior FCA-trained officer
-    llm: Any | None = None,                 # required for kickoff
-    tools: list[Any] | None = None,
-)
-```
-
-Access the underlying agent via `wrapper.agent` (a `crewai.Agent` instance). The defaults are tuned to encourage citation of regulation IDs in every response.
-
-### `RegulationSearchTask`
-
-A `crewai.Task` that retrieves regulations using regulog's search tool.
-
-```python
-RegulationSearchTask(
-    search_tool: ZVectorSearchTool | None = None,
-    agent: crewai.Agent | None = None,
-)
-```
-
-Underlying task is at `wrapper.task`. The task's `description` instructs the agent to call regulog's search and return the top-5 regulations; the LLM is responsible for actually invoking the search-tool function.
-
-### `ComplianceVerifyTask`
-
-A `crewai.Task` that runs Datalog compliance verification.
-
-```python
-ComplianceVerifyTask(
-    verifier: ComplianceVerifier | None = None,
-    agent: crewai.Agent | None = None,
-)
-```
-
-The task's expected output is `compliant (bool), violations (list), proof_id (str)`. As above, the LLM agent is responsible for orchestrating the verifier call.
-
-### `ComplianceCrew`
-
-The full pre-built crew: one agent, two tasks (search then verify).
-
-```python
-ComplianceCrew(
-    search_tool: ZVectorSearchTool | None = None,
-    verifier: ComplianceVerifier | None = None,
-    llm: Any | None = None,
-)
-```
-
-Accessors:
-
-- `crew.crew` — the underlying `crewai.Crew`.
-- `crew.compliance_agent` — the `ComplianceAgent` wrapper (agent + role + LLM).
-- `crew.search_task`, `crew.verify_task` — the two `Task` wrappers.
-
-`crew.kickoff(inputs={...})` invokes `crewai.Crew.kickoff` and returns CrewAI's `CrewOutput`.
-
----
-
-## Patterns and recipes
-
-### Multi-agent crew with delegation
-
-`ComplianceCrew` defaults to a single agent for both tasks. To split (e.g. one agent retrieves, a second verifies and reports):
-
-```python
-from crewai import Crew
-from regulog_integrations.crewai import ComplianceAgent, RegulationSearchTask, ComplianceVerifyTask
-
-retriever = ComplianceAgent(role="Regulation Researcher", llm=my_llm)
-verifier  = ComplianceAgent(role="Senior Compliance Officer", llm=my_llm)
-
-search_task = RegulationSearchTask(search_tool=search, agent=retriever.agent)
-verify_task = ComplianceVerifyTask(verifier=verifier_obj, agent=verifier.agent)
-
-crew = Crew(agents=[retriever.agent, verifier.agent],
-            tasks=[search_task.task, verify_task.task],
-            verbose=True)
-crew.kickoff(inputs={...})
-```
-
-### Use regulog inside a larger crew
-
-`ComplianceCrew` doesn't have to be the whole crew. Add its tasks to an existing crew:
-
-```python
-parent_crew = Crew(
-    agents=[advisor_agent, ComplianceAgent().agent],
-    tasks=[advise_task.task, RegulationSearchTask(...).task, ComplianceVerifyTask(...).task],
-    verbose=True,
-)
-```
-
-The compliance tasks act as a verification gate inside a larger workflow.
-
-### Inject a stub LLM in tests
-
-CrewAI's `BaseLLM` is `abstract` with one method (`call`); a stub is a few lines:
-
-```python
-from crewai import BaseLLM
-
-class StubLLM(BaseLLM):
-    def __init__(self, **kwargs):
-        super().__init__(model="stub", provider="stub", **kwargs)
-    def call(self, messages, tools=None, callbacks=None,
-             available_functions=None, from_task=None, from_agent=None, response_model=None):
-        return "Final answer: COBS_22_2_1R cited; verdict NON-COMPLIANT for novice retail crypto."
-
-crew = ComplianceCrew(llm=StubLLM())
-crew.kickoff(inputs={...})
-```
+For tests, pass a `crewai.BaseLLM` subclass that replays fixed turns as `llm=`; see `tests/test_e2e_crewai.py`.
 
 ---
 
@@ -170,25 +90,12 @@ crew.kickoff(inputs={...})
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ImportError: CrewAI is not installed` | Extra not installed. | `pip install "regulog[crewai]"` |
-| `kickoff` raises authentication errors | No LLM provided / `LLM` requires API credentials. | Pass `llm=LLM(model=..., api_key=...)` or a stub for tests. |
-| Crew runs but never calls search/verify | LLM did not understand the task descriptions. | Use a more capable model, or expand the task `description` strings to be more directive. |
-| Agent role override has no effect | CrewAI version drift — older versions ignore unknown kwargs. | Pin to `crewai>=0.30` and verify with `crewai.__version__`. |
-
----
+| `ImportError: CrewAI is not installed` | Extra not installed. | `pip install "regulog-integrations[crewai]"` |
+| Constructing an agent asks for `OPENAI_API_KEY` | CrewAI resolves its default LLM when an agent is built without `llm=`. | Pass `llm=`. |
+| The crew answers without calling `regulog_compliance` | The model ignored the tool. | Guard the action itself with `ComplianceGate`. |
 
 ## Tests
 
 ```bash
-pytest packages/regulog-integrations/tests/test_crewai_adapter.py -v
-pytest tests/integration/test_crewai_adapter_integration.py -v
+uv run pytest packages/regulog-integrations/tests/test_e2e_crewai.py packages/regulog-integrations/tests/test_crewai_adapter.py
 ```
-
-The integration test injects a `_RecordingStubLLM` (a real `BaseLLM` subclass that records every call) and runs `crew.kickoff` end-to-end. It asserts both the structural wiring (agent uses the stub LLM, tasks attach to the agent) and the runtime behaviour (`stub_llm.calls` is non-empty after kickoff, proving the executor actually drove the LLM).
-
----
-
-## Reading next
-
-- [Components → Agent Framework](../components/agent-framework.md) — regulog's own multi-agent pipeline.
-- [Architecture → Extending regulog](../architecture/extending-regulog.md#1-add-a-framework-adapter) — adapter contract.

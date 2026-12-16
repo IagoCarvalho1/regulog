@@ -1,176 +1,118 @@
 # LangChain
 
-> Wrap regulog components as LangChain `BaseTool` subclasses, plug them into agents, chains, and runnables.
+> regulog as LangChain `BaseTool`s, plus a guard that stops an action tool unless regulog releases it. Works with `langchain.agents.create_agent`, LangGraph's `ToolNode`, and any runnable that takes tools.
+
+Tested with `langchain` 1.2.7 / `langchain-core` 1.2.7: a real `create_agent` agent driven by LangChain's `GenericFakeChatModel` (scripted tool calls, no API key). See the [compatibility matrix](index.md#compatibility).
 
 ---
 
 ## Install
 
 ```bash
-pip install "regulog[langchain]"
+pip install "regulog-integrations[langchain]"
 ```
 
-This adds `langchain>=0.1.0` and `langchain-community>=0.0.20` to your environment alongside `regulog`. Source: [`regulog/integrations/langchain.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/langchain.py).
+Source: [`regulog_integrations/langchain.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/langchain.py).
+
+The snippets on this page run in order from the repo root (they are executed by `tests/test_docs.py`).
 
 ---
 
-## Quick example
+## Guard an action tool
 
 ```python
-import asyncio, json
-from regulog_search import ZVectorSearchTool
-from regulog_core import ComplianceVerifier
+import json
+from langchain_core.tools import StructuredTool
+from regulog_integrations.base import ComplianceGate
+
+rules = json.load(open("examples/data/fca_sample_regulations.json"))
+gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2, "is_retail": True})
+
+def place_order(product: str, amount: int) -> str:
+    """Place a buy order for the client."""
+    return f"order placed: {product} x {amount}"
+
+order_tool = StructuredTool.from_function(
+    gate.guard(place_order, describe=lambda product, amount: f"Buy £{amount:,} of {product}")
+)
+print(order_tool.invoke({"product": "Bitcoin", "amount": 50000}))
+```
+
+The order is not placed. The tool returns the verdict instead, so the agent sees why:
+
+```text
+Action 'place_order' was not run.
+BLOCKED: regulog found a violation.
+  - [COBS_22_2_1R] Violation: violation_crypto(CLIENT)
+Proof ID: REGULOG-...
+```
+
+An unknown product or a verifier error also stops the action (`ESCALATED: ...`). Pass `on_block="raise"` to `ComplianceGate` to raise `ComplianceBlocked` instead.
+
+## Check a scenario: `RegulogComplianceTool`
+
+```python
 from regulog_integrations.langchain import RegulogComplianceTool
 
-regs = json.load(open("examples/data/fca_sample_regulations.json"))
-search = ZVectorSearchTool()
-search.load_regulations(regs)
-verifier = ComplianceVerifier(search_tool=search)
-
-tool = RegulogComplianceTool(verifier=verifier)
-result = asyncio.run(tool.run(
-    scenario="I want to invest £50,000 in Bitcoin",
-    client_profile={"knowledge_score": 2, "is_retail": True},
-))
-print(result["compliant"], result["proof_id"])
-```
-
-Runnable end-to-end as [`examples/langchain_compliance.ipynb`](https://github.com/esploro-group/regulog/blob/main/examples/langchain_compliance.ipynb).
-
----
-
-## API reference
-
-The adapter exposes four public symbols. All are LangChain-native (subclasses of `BaseTool` or first-class runnables) so they work directly inside `AgentExecutor`, `Chain`, or `RunnableSequence`.
-
-### `RegulogComplianceTool`
-
-A `BaseTool` that runs the framework-agnostic `ComplianceVerifier` and returns a result dict.
-
-| Attribute | Value |
-| --- | --- |
-| `name` | `"regulog_compliance"` |
-| `description` | Verify whether an investment scenario is compliant with regulations. |
-| `_run(scenario, client_profile)` | sync → returns dict |
-| `_arun(scenario, client_profile)` | async → returns dict |
-| `run(scenario, client_profile)` | async convenience entry point |
-
-Return shape:
-
-```json
-{
-  "compliant": false,
-  "violations": [{"predicate": "...", "args": [...], "message": "..."}],
-  "regulations_cited": ["COBS_22_2_1R", "..."],
-  "proof_id": "regulog-..."
-}
-```
-
-Constructor: `RegulogComplianceTool(verifier: Optional[ComplianceVerifier] = None)`. Pass a pre-configured verifier when you want control over the search tool or the regulation set.
-
-### `RegulogRegulationRetriever`
-
-A `BaseTool` that wraps `ZVectorSearchTool.search()` for use inside retrieval chains.
-
-| Attribute | Value |
-| --- | --- |
-| `name` | `"regulog_regulation_retriever"` |
-| `_arun(query, top_k)` | async → list of regulation dicts |
-
-Return shape:
-
-```json
-[
-  {"id": "COBS_22_2_1R", "title": "Cryptoassets: Risk warnings",
-   "text": "...", "domain": "financial_services",
-   "rule_type": "mandatory", "authority": "FCA", "relevance_score": 0.87}
-]
-```
-
-Constructor: `RegulogRegulationRetriever(search_tool: Optional[ZVectorSearchTool] = None)`.
-
-### `RegulogDatalogExecutor`
-
-A `BaseTool` that runs an arbitrary Datalog program against ground facts using `PythonDatalogBackend`. Useful when an upstream agent has *generated* a Datalog program (e.g. via the Claude Agent SDK's compliance-proof-generator skill) and you want LangChain to execute it.
-
-| Attribute | Value |
-| --- | --- |
-| `name` | `"regulog_datalog_executor"` |
-| `_run(datalog_code, facts)` | sync → dict |
-
-`facts` is a list of strings like `"is_high_risk(true)"`, `"investment_amount(50000)"`. Trailing periods are optional. Return shape:
-
-```json
-{
-  "violations": [...],
-  "derived_facts": ["violation_crypto(CLIENT).", "..."],
-  "facts": ["is_high_risk(true).", "..."]
-}
-```
-
-### `RegulogComplianceChain`
-
-A pre-built composite that runs retriever → verifier → formatter:
-
-```python
-from regulog_integrations.langchain import (
-    RegulogRegulationRetriever, RegulogComplianceTool, RegulogComplianceChain,
-)
-
-chain = RegulogComplianceChain(
-    retriever=RegulogRegulationRetriever(search_tool=search),
-    verifier=RegulogComplianceTool(verifier=verifier),
-)
-result = await chain.arun({
+tool = RegulogComplianceTool(regulations=rules)
+result = tool.invoke({
     "scenario": "I want to invest £50,000 in Bitcoin",
     "client_profile": {"knowledge_score": 2, "is_retail": True},
 })
-print(result["response"])
+print(result["verdict"], result["regulations_cited"], result["proof_id"])
 ```
 
-Result shape includes `response` (formatted text), `regulations` (retrieved regs), plus the standard verification dict.
+| | |
+| --- | --- |
+| `name` | `"regulog_compliance"` |
+| Arguments the model sees | `scenario: str`, `client_profile: dict` |
+| Constructor | `RegulogComplianceTool(verifier=None, regulations=None, client_profile=None)` |
+| Returns | the result dict: `compliant`, `verdict` (`released` / `blocked` / `escalated`), `violations` (each with `regulation_ids`), `regulations_cited`, `regulations_considered`, `escalation_reasons`, `proof_id`, ... |
 
----
+The rules come from you, not the model: pass `regulations=` or a `verifier` wired to a search tool. `client_profile=` pins the profile. With no rules the verdict is `escalated` (fail closed), and a verifier error returns `escalated` with the error in `escalation_reasons`. To call it without going through LangChain, `await tool.averify(scenario, client_profile)`.
 
-## Patterns and recipes
+## Use them in an agent
 
-### Use inside an `AgentExecutor`
-
+<!-- doctest: live-llm -->
 ```python
-from langchain.agents import AgentExecutor, create_react_agent
-from regulog_integrations.langchain import RegulogComplianceTool, RegulogRegulationRetriever
+from langchain.agents import create_agent
+from langchain.chat_models import init_chat_model
 
-tools = [RegulogComplianceTool(verifier=verifier), RegulogRegulationRetriever(search_tool=search)]
-agent = create_react_agent(llm=my_llm, tools=tools, prompt=my_prompt)
-executor = AgentExecutor(agent=agent, tools=tools, verbose=True)
-executor.invoke({"input": "Can my client invest £50k in Bitcoin?"})
+agent = create_agent(init_chat_model("openai:gpt-4o-mini"), tools=[order_tool, tool])
+agent.invoke({"messages": [("user", "Buy £50,000 of Bitcoin for my client.")]})
 ```
 
-The agent will pick up the `name` and `description` metadata and call `verify_compliance` and `regulation_retriever` as it sees fit. The output schema is fixed and stable regardless of how the LLM phrases the call.
-
-### Async batch verification
+## Other tools
 
 ```python
-import asyncio
-results = await asyncio.gather(*[
-    tool.run(scenario=s, client_profile=p) for s, p in scenarios
-])
-```
+from regulog_search import ZVectorSearchTool
+from regulog_integrations.langchain import (
+    RegulogComplianceChain, RegulogDatalogExecutor, RegulogRegulationRetriever,
+)
 
-The verifier is async-native, so concurrent calls fan out cleanly. `PythonDatalogBackend` is per-call, so concurrency is safe.
-
-### Pre-loaded regulations
-
-For tests and demos: load regulations into a single `ZVectorSearchTool` and share it across tools to avoid repeated index loads.
-
-```python
 search = ZVectorSearchTool()
-search.load_regulations(regs)
-
-verifier = ComplianceVerifier(search_tool=search)
-compliance_tool = RegulogComplianceTool(verifier=verifier)
+search.load_regulations(rules)
 retriever = RegulogRegulationRetriever(search_tool=search)
+print([r["id"] for r in retriever.invoke({"query": "crypto promotion", "top_k": 3})])
+
+executor = RegulogDatalogExecutor()
+proof = executor.invoke({
+    "datalog_code": "violation_crypto(CLIENT) :- is_high_risk(true), is_retail(true).",
+    "facts": ["is_high_risk(true)", "is_retail(true)"],
+})
+print(proof["violations"])
+
+chain = RegulogComplianceChain(retriever=retriever, verifier=RegulogComplianceTool())
+out = await chain.arun({
+    "scenario": "I want to invest £50,000 in Bitcoin",
+    "client_profile": {"knowledge_score": 2, "is_retail": True},
+})
+print(out["response"])
 ```
+
+- `RegulogRegulationRetriever` (`regulog_regulation_retriever`): `query`, `top_k` → list of `{id, title, text, domain, rule_type, authority, relevance_score}`.
+- `RegulogDatalogExecutor` (`regulog_datalog_executor`): `datalog_code`, `facts` → `{violations, derived_facts, facts}`.
+- `RegulogComplianceChain`: retrieve the top 5 → verify against them → `{response, regulations, ...result}`. If retrieval misses the relevant rule the verdict is `escalated`, not `released`.
 
 ---
 
@@ -178,28 +120,12 @@ retriever = RegulogRegulationRetriever(search_tool=search)
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ImportError: LangChain is not installed` | Extra not installed. | `pip install "regulog[langchain]"` |
-| `RegulogComplianceTool` returns `compliant=True` for an obvious violation | `ZVectorSearchTool` returned no regulations (zvec index empty) → no violation rules built. | Call `search.load_regulations([...])` to populate the keyword fallback, or point `ZVectorSearchTool(index_path=...)` at a populated zvec index. |
-| Pydantic v1/v2 errors instantiating tools | Mixing langchain-core versions. | Pin to `langchain-core>=0.1` and ensure `pydantic>=2`. |
-| Agent never calls `regulog_compliance` | The model's prompt template doesn't surface the tool's description. | Inspect the prompt; many ReAct templates require a `{tools}` placeholder that includes both name and description. |
-
----
+| `ImportError: LangChain is not installed` | Extra not installed. | `pip install "regulog-integrations[langchain]"` |
+| Every verdict is `escalated` | No rules reached the verifier. | Pass `regulations=` or a verifier with a loaded search tool. |
+| The agent never calls the tool | The model ignored it. | Guard the action itself with `ComplianceGate`: then the action cannot run unchecked, whatever the model does. |
 
 ## Tests
 
-Both unit and integration tests ship with the package:
-
 ```bash
-pytest packages/regulog-integrations/tests/test_langchain_adapter.py -v
-pytest tests/integration/test_langchain_adapter_integration.py -v
+uv run pytest packages/regulog-integrations/tests/test_e2e_langchain.py packages/regulog-integrations/tests/test_langchain_adapter.py
 ```
-
-The integration test (`tests/integration/test_langchain_adapter_integration.py`) loads the FCA sample regulations, instantiates real LangChain tools with a real verifier, and asserts that a novice retail crypto scenario produces `compliant=False` end-to-end. No mocks.
-
----
-
-## Reading next
-
-- [Components → RegulogEngine](../components/regulog-engine.md) — the underlying engine these tools wrap.
-- [User Guide → Compliance Verification](../user-guide/compliance-verification.md) — the framework-agnostic story.
-- [Architecture → Extending regulog](../architecture/extending-regulog.md) — adapter contract for new frameworks.

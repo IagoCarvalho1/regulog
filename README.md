@@ -240,17 +240,40 @@ print(proof.derivation_steps)  # the rule that fired and its substitution {'P': 
 
 ## Framework adapters
 
-| Framework | Install extra | Entry points |
-| --- | --- | --- |
-| LangChain | `regulog-integrations[langchain]` | `RegulogComplianceTool`, `RegulogRegulationRetriever` |
-| LangGraph | `regulog-integrations[langgraph]` | `build_compliance_graph()`, `ComplianceGraphBuilder` |
-| CrewAI | `regulog-integrations[crewai]` | `ComplianceCrew`, `ComplianceAgent` |
-| AutoGen | `regulog-integrations[autogen]` | `register_compliance_tools()` |
-| Claude Agent SDK | `regulog-integrations[claude]` | `RegulogMcpServer`, `RegulogAgentOptions` |
+Install one with `pip install "regulog-integrations[<extra>]"`. Each adapter offers regulog as a tool
+the model can call, and `ComplianceGate` guards the action itself: wrap the function that places
+the order or sends the promotion, and it only runs when regulog releases the call.
 
+| Framework | Extra | Entry points | Package and version tested | Hook used | Verified offline end to end | LLM step exercised | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LangChain | `langchain` | `RegulogComplianceTool`, `ComplianceGate` | `langchain` 1.2.7 | Tool; guarded `StructuredTool` | Yes (`create_agent` + `GenericFakeChatModel`) | No | Verified |
+| LangGraph | `langgraph` | `build_compliance_graph()` | `langgraph` 1.0.7 | Graph nodes; guarded tool in `ToolNode` | Yes (compiled graphs) | No (no LLM node) | Verified |
+| CrewAI | `crewai` | `ComplianceCrew`, `RegulogComplianceCrewTool` | `crewai` 1.9.0 | Tools; guarded `@tool` | Yes (`Crew.kickoff()` + scripted `BaseLLM`) | No | Verified |
+| AutoGen | `autogen` | `compliance_tools()`, `RegulogComplianceAssistant` | `autogen-agentchat` 0.7.5 | `FunctionTool`s; guarded `FunctionTool` | Yes (`AssistantAgent` + `ReplayChatCompletionClient`) | No | Verified |
+| Claude Agent SDK | `claude` | `RegulogToolGuard`, `RegulogMcpServer`, `RegulogAgentOptions` | `claude-agent-sdk` 0.1.71 | `PreToolUse` hook; in-process MCP server | Partly (real SDK client, scripted CLI transport) | No | Verified at the SDK boundary |
+
+"Verified" means a test builds a real agent in that framework, with the framework's own offline or
+scripted model and no API key, and shows a non-compliant action blocked with the cited rule and
+proof ID, a compliant one released, and an unknown product or a verifier error failing closed.
+The model's own choices are never exercised. CI re-runs each framework with its newest release.
 All adapters wrap the same verifier, so the notes under [Status](#status) apply to each of them.
-`regulog ui` shows a snippet for each on its Adapters page. Per-framework guides are in the
+`regulog ui` shows a snippet for each on its Adapters page. Details:
+[`packages/regulog-integrations`](packages/regulog-integrations/README.md#compatibility) and the
 [integrations docs](https://docs.esploro.group/regulog/integrations/).
+
+```python
+import json
+from regulog_integrations.base import ComplianceGate
+
+rules = json.load(open("examples/data/fca_sample_regulations.json"))
+gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2, "is_retail": True})
+
+@gate.guard(describe=lambda product, amount: f"Buy £{amount:,} of {product}")
+def place_order(product: str, amount: int) -> str:
+    return f"order placed: {product} x {amount}"
+
+print(place_order("Bitcoin", 50000))  # not placed: BLOCKED, [COBS_22_2_1R], Proof ID: REGULOG-...
+```
 
 ---
 
@@ -284,8 +307,6 @@ regulog is **experimental (v0.3)**. Please read this before relying on it.
   authenticating proxy. In `mtls` mode it trusts the forwarded client certificate only from
   configured proxy addresses, optionally with a shared secret and pinned fingerprints (see the
   [server README](packages/regulog-server/README.md)). See also [#15](https://github.com/esploro-group/regulog/issues/15) and [#46](https://github.com/esploro-group/regulog/issues/46).
-- **The AutoGen adapter does not currently import:** the extra resolves to `pyautogen` 0.10, which
-  has no `autogen` module, so its tests skip ([#22](https://github.com/esploro-group/regulog/issues/22)).
 - **The Rust crate (`regulog-core/`) is a prototype.** Similarity search is a placeholder, SRF
   read-back has a known header-size bug ([#9](https://github.com/esploro-group/regulog/issues/9)), and the PyO3 bindings do not compile ([#43](https://github.com/esploro-group/regulog/issues/43)). The
   Python packages do not use it.

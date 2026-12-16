@@ -1,78 +1,45 @@
 # LangGraph
 
-> A pre-built compliance state machine: retrieve → verify → format. Compose into larger graphs as a single node, or use the builder for full control.
+> A pre-built compliance graph (retrieve → verify → respond), and a guard for action tools run by LangGraph's `ToolNode`.
+
+Tested with `langgraph` 1.0.7: compiled graphs run with `invoke` and `ainvoke`, no API key. regulog's own graph has no LLM node; the `ToolNode` test uses a deterministic tool-calling node in place of a model. See the [compatibility matrix](index.md#compatibility).
 
 ---
 
 ## Install
 
 ```bash
-pip install "regulog[langgraph]"
+pip install "regulog-integrations[langgraph]"
 ```
 
-Source: [`regulog/integrations/langgraph.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/langgraph.py).
+Source: [`regulog_integrations/langgraph.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/src/regulog_integrations/langgraph.py).
+
+The snippets on this page run in order from the repo root (they are executed by `tests/test_docs.py`).
 
 ---
 
-## Quick example
+## The compliance graph
 
 ```python
-import asyncio, json
+import json
 from regulog_search import ZVectorSearchTool
-from regulog_core import ComplianceVerifier
 from regulog_integrations.langgraph import build_compliance_graph
 
-regs = json.load(open("examples/data/fca_sample_regulations.json"))
+rules = json.load(open("examples/data/fca_sample_regulations.json"))
 search = ZVectorSearchTool()
-search.load_regulations(regs)
-verifier = ComplianceVerifier(search_tool=search)
+search.load_regulations(rules)
 
-graph = build_compliance_graph(search_tool=search, verifier=verifier)
-final = asyncio.run(graph.ainvoke({
+graph = build_compliance_graph(search_tool=search)
+final = await graph.ainvoke({
     "user_input": "I want to invest £50,000 in Bitcoin",
     "client_profile": {"knowledge_score": 2, "is_retail": True},
     "regulations": [],
     "compliance_result": {},
     "response": "",
-}))
+})
+print(final["compliance_result"]["verdict"])
 print(final["response"])
 ```
-
-Runnable end-to-end as [`examples/langgraph_workflow.ipynb`](https://github.com/esploro-group/regulog/blob/main/examples/langgraph_workflow.ipynb).
-
----
-
-## API reference
-
-### `ComplianceState`
-
-The graph's `TypedDict` schema. All five keys are required when invoking the graph.
-
-| Key | Type | Set by | Read by |
-| --- | --- | --- | --- |
-| `user_input` | `str` | caller | `regulation_search`, `compliance_verify` |
-| `client_profile` | `dict` | caller | `compliance_verify` |
-| `regulations` | `list[dict]` | `regulation_search` | `compliance_verify`, `response_format` |
-| `compliance_result` | `dict` | `compliance_verify` | `response_format` |
-| `response` | `str` | `response_format` | caller |
-
-The expected `client_profile` keys are `knowledge_score`, `liquid_assets`, `age`, `risk_tolerance`, `is_retail` — the same shape `ClientProfile` accepts. Defaults apply for missing keys.
-
-### `ComplianceGraphBuilder`
-
-Constructs the three-node compliance graph. Use this when you need to swap retrieval or verification:
-
-```python
-from regulog_integrations.langgraph import ComplianceGraphBuilder
-
-builder = ComplianceGraphBuilder(
-    search_tool=ZVectorSearchTool(index_path="./prod_regs"),
-    verifier=ComplianceVerifier(),
-)
-graph = builder.build()  # returns a CompiledGraph
-```
-
-The graph topology is fixed:
 
 ```mermaid
 graph LR
@@ -82,75 +49,90 @@ graph LR
     C --> End
 ```
 
-To customise the topology, copy the builder's body and edit — the framework's `StateGraph` API is the right level of abstraction for that, not the regulog adapter.
+`ComplianceState` keys:
 
-### `build_compliance_graph()`
+| Key | Type | Set by |
+| --- | --- | --- |
+| `user_input` | `str` | caller |
+| `client_profile` | `dict` (`knowledge_score`, `liquid_assets`, `age`, `risk_tolerance`, `is_retail`) | caller |
+| `regulations` | `list[dict]` | `regulation_search` (top 5) |
+| `compliance_result` | `dict`: `compliant`, `verdict`, `violations`, `regulations_cited`, `regulations_retrieved`, `escalation_reasons`, `proof_id`, ... | `compliance_verify` |
+| `response` | `str` | `response_format` |
 
-Convenience function — equivalent to `ComplianceGraphBuilder(...).build()`:
+The verifier only checks the regulations retrieval returned. If retrieval misses the rule that would fire, the verdict is `escalated` (a person must review it), not `released`. A search or verifier error also gives `escalated`, with the error in `escalation_reasons`. For a small rule pack, a search tool that returns every rule is the safer choice; see [`examples/finance/langgraph_adviser.py`](https://github.com/esploro-group/regulog/blob/main/examples/finance/langgraph_adviser.py).
 
-```python
-graph = build_compliance_graph(search_tool=..., verifier=...)
-```
+`ComplianceGraphBuilder(search_tool=..., verifier=...).build()` is the same graph; `build_compliance_graph(...)` is shorthand.
 
-Returns a `CompiledGraph` with `.ainvoke()` and `.invoke()`. Async is the supported path; sync is provided by LangGraph's compiled-graph wrapper.
+## Route on the verdict in a larger graph
 
----
-
-## Patterns and recipes
-
-### Compose into a larger workflow
-
-The compiled graph is a `Runnable`. Drop it into another `StateGraph` as a single node:
+The compiled graph is a node like any other:
 
 ```python
-from langgraph.graph import StateGraph
-parent = StateGraph(ParentState)
-parent.add_node("compliance", build_compliance_graph())
-parent.add_node("escalate", escalation_node)
+from typing import Any, Dict, List, TypedDict
+from langgraph.graph import END, START, StateGraph
+
+class AdviserState(TypedDict):
+    user_input: str
+    client_profile: Dict[str, Any]
+    regulations: List[Dict[str, Any]]
+    compliance_result: Dict[str, Any]
+    response: str
+
+def act(state):
+    return {"response": "order placed"}
+
+def escalate(state):
+    return {"response": "sent to a compliance officer: " + state["response"]}
+
+parent = StateGraph(AdviserState)
+parent.add_node("compliance", build_compliance_graph(search_tool=search))
+parent.add_node("act", act)
+parent.add_node("escalate", escalate)
+parent.add_edge(START, "compliance")
 parent.add_conditional_edges(
-    "compliance",
-    lambda s: "escalate" if not s["compliance_result"]["compliant"] else "respond",
+    "compliance", lambda s: "act" if s["compliance_result"]["compliant"] else "escalate",
 )
+parent.add_edge("act", END)
+parent.add_edge("escalate", END)
+
+out = await parent.compile().ainvoke({
+    "user_input": "I want to invest £50,000 in Bitcoin",
+    "client_profile": {"knowledge_score": 2, "is_retail": True},
+    "regulations": [], "compliance_result": {}, "response": "",
+})
+print(out["response"])
 ```
 
-The compliance subgraph runs to completion as one parent-graph step.
-
-### Stream intermediate state
+## Guard an action tool in a `ToolNode`
 
 ```python
-async for chunk in graph.astream(initial_state):
-    print(chunk)  # one entry per node completion
+from langchain_core.tools import StructuredTool
+from langgraph.prebuilt import ToolNode
+from regulog_integrations.base import ComplianceGate
+
+gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2, "is_retail": True})
+
+def place_order(product: str, amount: int) -> str:
+    """Place a buy order for the client."""
+    return f"order placed: {product} x {amount}"
+
+tools = ToolNode([StructuredTool.from_function(
+    gate.guard(place_order, describe=lambda product, amount: f"Buy £{amount:,} of {product}")
+)])
 ```
 
-`astream` emits the state dict after each node returns, which is useful for operator UIs that need to display "retrieving regulations…" before the verification phase.
+Add `tools` to your agent graph as usual. When the model calls `place_order` for a non-compliant order, the `ToolMessage` carries the regulog verdict (`BLOCKED`, the cited rule, the proof ID) and the order is not placed.
 
-### Replace a single node
-
-The builder's nodes are closures inside `build()`; to replace one (e.g. swap `response_format` for an LLM-based formatter), build the graph yourself:
+## Stream node by node
 
 ```python
-from langgraph.graph import StateGraph, END
-g = StateGraph(ComplianceState)
-g.add_node("regulation_search", builder.build().nodes["regulation_search"])  # not reliable — see below
+async for chunk in graph.astream({
+    "user_input": "I want to invest £15,000 in an equity index fund",
+    "client_profile": {"knowledge_score": 4, "is_retail": True},
+    "regulations": [], "compliance_result": {}, "response": "",
+}):
+    print(list(chunk))  # one node per chunk
 ```
-
-> The compiled graph's `nodes` attribute is internal to LangGraph and not part of the stable surface. To replace nodes reliably, copy the closure bodies from `langgraph.py` and rebuild — the file is short and intentionally readable.
-
-### Recover from verifier failure
-
-The default graph has no error edges. To handle "search returned zero regulations" or "verifier raised":
-
-```python
-def safe_search(state):
-    try:
-        return regulation_search_node(state)
-    except Exception as e:
-        state["regulations"] = []
-        state["compliance_result"] = {"error": str(e), "compliant": False, "violations": [], "regulations_cited": [], "proof_id": "ERROR"}
-        return state
-```
-
-Wrap each node, or switch to LangGraph's `add_conditional_edges` for explicit error routing.
 
 ---
 
@@ -158,26 +140,11 @@ Wrap each node, or switch to LangGraph's `add_conditional_edges` for explicit er
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ImportError: LangGraph is not installed` | Extra not installed. | `pip install "regulog[langgraph]"` |
-| `KeyError: 'regulations'` mid-graph | Caller passed an incomplete initial state. | All five `ComplianceState` keys must be present at start, even if empty. |
-| Graph runs but `compliance_result.compliant` is always `True` | Search returned no regulations (empty zvec, no `load_regulations()`). | Pre-populate the `ZVectorSearchTool` or point at a real index. |
-| `astream` returns nothing | Confused with `ainvoke` (which returns the final state) — `astream` yields per-node, but completes silently if nodes never run. | Check the entry point and edge wiring. |
-
----
+| `ImportError: LangGraph is not installed` | Extra not installed. | `pip install "regulog-integrations[langgraph]"` |
+| The verdict is `escalated` for a request you expected to be blocked | Retrieval did not return the rule that fires. | Check `compliance_result["regulations_retrieved"]`; widen retrieval or check every rule. |
 
 ## Tests
 
 ```bash
-pytest packages/regulog-integrations/tests/test_langgraph_adapter.py -v
-pytest tests/integration/test_langgraph_adapter_integration.py -v
+uv run pytest packages/regulog-integrations/tests/test_e2e_langgraph.py packages/regulog-integrations/tests/test_langgraph_adapter.py
 ```
-
-The integration test compiles the real graph and runs `ainvoke` on two scenarios (non-compliant Bitcoin/novice, compliant equity-fund/experienced), asserting the final state's `compliance_result.compliant` and `response` fields.
-
----
-
-## Reading next
-
-- [Architecture → Overview](../architecture/overview.md) — where the graph fits.
-- [Components → RegulogEngine](../components/regulog-engine.md) — the underlying verification engine.
-- [User Guide → Compliance Verification](../user-guide/compliance-verification.md).

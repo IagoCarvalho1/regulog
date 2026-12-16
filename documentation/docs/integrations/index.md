@@ -1,93 +1,104 @@
 # Integrations Overview
 
-regulog ships first-class adapters for the five most common Python agent frameworks. Pick the framework you already use; regulog slots in as a tool, a graph node, an MCP function, or whatever your framework's primitive happens to be.
+regulog ships adapters for five Python agent frameworks. Pick the framework you already use; regulog slots in as a tool, a graph node, a hook, or a guard around the action itself.
 
-| Framework | Install | Best for | Adapter doc |
-| --- | --- | --- | --- |
-| **LangChain** | `pip install "regulog[langchain]"` | Tool-using agents, retrieval-augmented chains, callback-driven monitoring | [LangChain →](langchain.md) |
-| **LangGraph** | `pip install "regulog[langgraph]"` | Stateful multi-step workflows, audit-tracked agent supervision | [LangGraph →](langgraph.md) |
-| **CrewAI** | `pip install "regulog[crewai]"` | Multi-agent crews with explicit role separation | [CrewAI →](crewai.md) |
-| **AutoGen** | `pip install "regulog[autogen]"` | Function-calling assistants, multi-turn agent conversations | [AutoGen →](autogen.md) |
-| **Claude Agent SDK** | bundled | Claude Code skills, MCP-protocol tooling, Anthropic-native flows | [Claude Agent SDK →](claude-sdk.md) |
-
----
-
-## When to use which
-
-The right adapter is dictated by the framework your team already runs in production, not by feature comparison. regulog exposes the same verification behaviour through every adapter — the choice is purely about ergonomics.
-
-| If you have… | Use… |
-| --- | --- |
-| Already-deployed LangChain chains and want to add a verification step | **LangChain** |
-| A workflow that's naturally a state machine (retrieve → verify → respond → escalate) | **LangGraph** |
-| Multiple agents with distinct roles (researcher, verifier, advisor) | **CrewAI** |
-| An OpenAI-style assistant with `register_function` already in place | **AutoGen** |
-| A Claude Code skill / Claude Agent SDK pipeline | **Claude Agent SDK** |
-
-If you're starting fresh and have no framework yet, you don't need one. Use [`ComplianceVerifier`](../user-guide/compliance-verification.md) directly — that's the cleanest, fastest, and most testable path.
-
----
-
-## What every adapter exposes
-
-All five adapters surface the same three regulog capabilities, just in framework-native shapes:
-
-| Capability | What it does | Underlying call |
+| Framework | Install | Adapter doc |
 | --- | --- | --- |
-| **Regulation search** | Retrieves the top-K regulations for a query | `ZVectorSearchTool.search()` |
-| **Compliance verification** | Returns `{compliant, violations, regulations_cited, proof_id}` for a (scenario, profile) | `ComplianceVerifier.verify()` |
-| **Response formatting** | Turns a verification result into a client-facing string with proof citations | adapter-local formatter |
+| **LangChain** | `pip install "regulog-integrations[langchain]"` | [LangChain →](langchain.md) |
+| **LangGraph** | `pip install "regulog-integrations[langgraph]"` | [LangGraph →](langgraph.md) |
+| **CrewAI** | `pip install "regulog-integrations[crewai]"` | [CrewAI →](crewai.md) |
+| **AutoGen** | `pip install "regulog-integrations[autogen]"` (Python 3.10+) | [AutoGen →](autogen.md) |
+| **Claude Agent SDK** | `pip install "regulog-integrations[claude]"` (Python 3.10+) | [Claude Agent SDK →](claude-sdk.md) |
 
-The output dict shape is identical across adapters:
+If you have no framework yet, you don't need one: use [`ComplianceVerifier`](../user-guide/compliance-verification.md) directly.
+
+---
+
+## Compatibility
+
+Every adapter is tested end to end against the real framework package, with no API key: the framework's own agent loop, tool dispatch and argument validation run, and the model is the framework's own offline or scripted one. Each test shows that a non-compliant action is **blocked** (citing the rule and the proof ID), a compliant one is **released**, and an unknown product or a verifier error **fails closed**.
+
+| Framework | Package and version tested | Hook used | Verified offline end to end | LLM step exercised | Status |
+| --- | --- | --- | --- | --- | --- |
+| LangChain | `langchain` 1.2.7, `langchain-core` 1.2.7 | Tool (`RegulogComplianceTool`, a `BaseTool`); action guard (`ComplianceGate` + `StructuredTool`) | Yes: `langchain.agents.create_agent` driven by `GenericFakeChatModel` | No: scripted tool calls | Verified |
+| LangGraph | `langgraph` 1.0.7 | Graph nodes (`build_compliance_graph`); action guard in the prebuilt `ToolNode` | Yes: compiled graphs, `invoke` and `ainvoke` | No: regulog's graph has no LLM node; the `ToolNode` graph uses a deterministic tool-calling node | Verified |
+| CrewAI | `crewai` 1.9.0 | Tools (`RegulogComplianceCrewTool`, `RegulogSearchCrewTool`); action guard (`ComplianceGate` + `crewai.tools.tool`) | Yes: `Crew.kickoff()` driven by a scripted `crewai.BaseLLM` | No: scripted ReAct turns | Verified |
+| AutoGen | `autogen-agentchat` 0.7.5, `autogen-ext` 0.7.5 | `FunctionTool`s on an `AssistantAgent`; action guard (`ComplianceGate` + `FunctionTool`) | Yes: `AssistantAgent.run()` driven by `ReplayChatCompletionClient` | No: replayed function calls | Verified (ported from the 0.2 API, [#22](https://github.com/esploro-group/regulog/issues/22)) |
+| Claude Agent SDK | `claude-agent-sdk` 0.1.71 | `PreToolUse` hook (`RegulogToolGuard`); in-process MCP server (`RegulogMcpServer`) | Partly: a real `ClaudeSDKClient` runs the hook and MCP server through the SDK's control protocol; a scripted transport plays the Claude Code CLI | No; the CLI applying the `deny` decision is not exercised either | Verified at the SDK boundary |
+
+The CI workflow `integrations.yml` re-runs each row with only that extra installed, with the locked version and with the newest release of the framework, on every push and weekly. Older versions inside each extra's range are not tested.
+
+What these tests cannot show: how a live model chooses tools and phrases a verdict. In every row the model's turns are scripted.
+
+---
+
+## Tool or guard?
+
+Every adapter offers regulog as a **tool** the model can call (it returns the verdict; the model decides what to do with it), and every framework can run a **guarded action**: wrap the function that acts with `ComplianceGate.guard`, and it only runs when regulog releases the call. A tool relies on the model calling it and obeying it. A guard does not: a non-compliant order is not placed whatever the model does.
+
+```python
+import json
+from regulog_integrations.base import ComplianceGate
+
+rules = json.load(open("examples/data/fca_sample_regulations.json"))
+gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2, "is_retail": True})
+
+@gate.guard(describe=lambda product, amount: f"Buy £{amount:,} of {product}")
+def place_order(product: str, amount: int) -> str:
+    """Place a buy order for the client."""
+    return f"order placed: {product} x {amount}"
+
+print(place_order("Bitcoin", 50000))  # not placed: BLOCKED, [COBS_22_2_1R], Proof ID
+```
+
+In the Claude Agent SDK the same check runs as a `PreToolUse` hook (`RegulogToolGuard`), which denies the tool call before the CLI runs it.
+
+---
+
+## The result dict
+
+Every adapter returns the same dict for a verification:
 
 ```json
 {
   "compliant": false,
-  "violations": [{"predicate": "violation_crypto", "args": ["CLIENT"], "message": "..."}],
-  "regulations_cited": ["COBS_22_2_1R", "COBS_10_2_1R"],
-  "proof_id": "REGULOG-20260429-153022-7a8b9c"
+  "verdict": "blocked",
+  "violations": [{"predicate": "violation_crypto", "args": ["CLIENT"],
+                  "message": "Violation: violation_crypto(CLIENT)", "regulation_ids": ["COBS_22_2_1R"]}],
+  "regulations_cited": ["COBS_22_2_1R"],
+  "regulations_considered": ["PRIN_2A_4_1R", "...", "COBS_22_2_1R"],
+  "regulations_retrieved": [],
+  "escalation_required": false,
+  "escalation_reasons": [],
+  "engines_run": ["datalog"],
+  "engines_consistent": null,
+  "proof_id": "REGULOG-20261216-120102-1a2b3c"
 }
 ```
 
-This means you can swap adapters without changing downstream code that consumes verification results.
+Act only when `compliant` is `true`. `verdict` is `released`, `blocked` or `escalated` (no rule fired, but the rules cannot vouch for the request, so a person must review it). The adapters fail closed: a verifier or search error gives `escalated` with the error in `escalation_reasons` and `proof_id: null`.
 
 ---
 
-## What every adapter does *not* do
+## What no adapter does
 
-By design, no adapter:
-
-- Calls an LLM during verification — the verification path is deterministic.
-- Owns the regulation set — adapters accept a pre-built `ZVectorSearchTool` or `ComplianceVerifier` so you control retrieval.
-- Caches results — caching is a deployment concern, not an adapter concern.
-- Handles authentication or rate limiting — that's the surrounding framework's job.
-
-These are intentional non-features. If you find yourself wanting one of them inside the adapter, build it as a wrapper *around* the adapter, not inside it.
+- Call an LLM during verification: the verification path is deterministic.
+- Own the regulation set: you pass the rules, or a `ZVectorSearchTool` / `ComplianceVerifier`.
+- Cache results, authenticate, or rate-limit: those belong to the surrounding application.
 
 ---
 
-## Test coverage
-
-Every adapter has both a unit test (mocked, fast) and an integration test (real framework runtime, real verifier, real Datalog backend). Both are runnable without API credentials — the CrewAI integration test injects a stub `BaseLLM`.
-
-| Adapter | Unit | Integration |
-| --- | --- | --- |
-| LangChain | [`packages/regulog-integrations/tests/test_langchain_adapter.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/tests/test_langchain_adapter.py) | [`tests/integration/test_langchain_adapter_integration.py`](https://github.com/esploro-group/regulog/blob/main/tests/integration/test_langchain_adapter_integration.py) |
-| LangGraph | [`packages/regulog-integrations/tests/test_langgraph_adapter.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/tests/test_langgraph_adapter.py) | [`tests/integration/test_langgraph_adapter_integration.py`](https://github.com/esploro-group/regulog/blob/main/tests/integration/test_langgraph_adapter_integration.py) |
-| CrewAI | [`packages/regulog-integrations/tests/test_crewai_adapter.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/tests/test_crewai_adapter.py) | [`tests/integration/test_crewai_adapter_integration.py`](https://github.com/esploro-group/regulog/blob/main/tests/integration/test_crewai_adapter_integration.py) |
-| AutoGen | [`packages/regulog-integrations/tests/test_autogen_adapter.py`](https://github.com/esploro-group/regulog/blob/main/packages/regulog-integrations/tests/test_autogen_adapter.py) | [`tests/integration/test_autogen_adapter_integration.py`](https://github.com/esploro-group/regulog/blob/main/tests/integration/test_autogen_adapter_integration.py) |
-| Claude Agent SDK | (see integration) | [`tests/integration/test_claude_sdk_adapter_integration.py`](https://github.com/esploro-group/regulog/blob/main/tests/integration/test_claude_sdk_adapter_integration.py) |
+## Tests
 
 ```bash
-pytest tests/unit/ -v                                            # all adapter unit tests
-pytest tests/integration/ -v -m integration                      # all adapter integration tests
-pytest tests/integration/test_langchain_adapter_integration.py   # one suite
+uv run pytest packages/regulog-integrations/tests          # all adapters, plus every snippet in these docs
+uv run pytest packages/regulog-integrations/tests/test_e2e_crewai.py   # one framework
 ```
 
-Tests for adapters whose framework isn't installed skip cleanly via `pytest.importorskip` — the same suite passes locally with whatever subset of `[langchain,langgraph,crewai,autogen]` you have installed.
+A framework's tests skip if its extra is not installed; CI installs each one and fails if its end-to-end tests skip.
 
 ---
 
 ## Adding a new adapter
 
-If your team uses a framework regulog doesn't yet ship for, see [Architecture → Extending regulog](../architecture/extending-regulog.md#1-add-a-framework-adapter) for the contract and reference implementation.
+See [Architecture → Extending regulog](../architecture/extending-regulog.md#1-add-a-framework-adapter).
