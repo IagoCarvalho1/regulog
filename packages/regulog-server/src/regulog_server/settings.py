@@ -71,6 +71,11 @@ class ServerSettings(BaseSettings):
     # --- readiness -------------------------------------------------------
     allow_empty_pack_set: bool = False
 
+    # --- local web UI ----------------------------------------------------
+    # Serves the UI at /ui and the sample-pack tour API at /v1/samples. Off by
+    # default; `regulog ui` turns it on and binds to 127.0.0.1.
+    ui_enabled: bool = False
+
     # --- CORS ------------------------------------------------------------
     cors_origins: List[str] = Field(default_factory=list)
 

@@ -25,6 +25,7 @@ from regulog_core import content_hash_rule_pack
 from regulog_server.middleware.metrics import PROOF_STORE_OPS
 from regulog_server.models import (
     ClientProfileModel,
+    ProofList,
     ProofResponse,
     RegulationModel,
     ReplayResponse,
@@ -34,6 +35,37 @@ from regulog_server.routes.verify import _verify_one
 
 
 router = APIRouter(tags=["proofs"])
+
+
+def _proof_summary(record: Dict[str, Any]) -> Dict[str, Any]:
+    inputs = record.get("inputs") or {}
+    verdict = record.get("verdict") or {}
+    kind = inputs.get("kind") or "verify"
+    text = inputs.get("text") if kind != "verify" else inputs.get("scenario")
+    return {
+        "proof_id": record.get("proof_id"),
+        "evaluated_at": record.get("evaluated_at"),
+        "kind": kind,
+        "rule_pack": inputs.get("pack_id") or inputs.get("rules_pack") or "inline",
+        "verdict": verdict.get("verdict") or (
+            "released" if verdict.get("compliant") else "blocked"
+        ),
+        "compliant": verdict.get("compliant"),
+        "regulations_cited": verdict.get("regulations_cited") or [],
+        "text": (str(text or "")[:160]),
+    }
+
+
+@router.get(
+    "/proofs",
+    response_model=ProofList,
+    summary="List the most recent stored proof records",
+)
+async def list_proofs(request: Request, limit: int = 50) -> ProofList:
+    limit = max(1, min(limit, 500))
+    records = await request.app.state.proof_store.list(limit=limit)
+    PROOF_STORE_OPS.labels(op="list", outcome="success").inc()
+    return ProofList(proofs=[_proof_summary(r) for r in records])
 
 
 @router.get(

@@ -159,6 +159,14 @@ class ProofResponse(BaseModel):
     record: Dict[str, Any]
 
 
+class ProofList(BaseModel):
+    """Summaries of stored proof records, newest first."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proofs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
 class ReplayResponse(BaseModel):
     """Result of ``POST /v1/proofs/{id}/replay``."""
 
@@ -236,6 +244,7 @@ __all__ = [
     "BatchVerifyRequest",
     "BatchVerifyResponse",
     "ProofResponse",
+    "ProofList",
     "ReplayResponse",
     "RulePackSummary",
     "RulePacksList",

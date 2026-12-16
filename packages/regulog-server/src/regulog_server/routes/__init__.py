@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from regulog_server.routes import health, proofs, regimes, rule_packs, verify
+from regulog_server.routes import health, proofs, regimes, rule_packs, samples, verify
 
 
 def register_routes(app: FastAPI) -> None:
@@ -18,6 +18,12 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(rule_packs.router, prefix="/v1")
     app.include_router(regimes.router, prefix="/v1")
     app.include_router(health.router, prefix="/v1")
+    settings = getattr(app.state, "settings", None)
+    if settings is not None and settings.ui_enabled:
+        app.include_router(samples.router, prefix="/v1")
+        from regulog_server.ui import mount_ui
+
+        mount_ui(app)
 
 
 __all__ = ["register_routes"]
