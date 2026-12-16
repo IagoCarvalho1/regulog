@@ -1,8 +1,33 @@
-"""Shared base classes for regulog framework integrations."""
+"""Shared pieces for every regulog framework adapter.
 
-from abc import ABC, abstractmethod
-from typing import Dict, Any
+Every adapter funnels through the same three helpers, so a verdict, its
+citations and its failure behaviour are identical whatever the framework:
+
+* :func:`verify_payload` runs the verifier and returns the result dict. It
+  never raises: a verifier error becomes an ``escalated`` result with
+  ``compliant=False`` (the adapter fails closed).
+* :func:`format_verdict` renders that dict as text an agent or a person can
+  read: the verdict, each violation with the regulation IDs behind it, and
+  the proof ID.
+* :class:`ComplianceGate` checks a proposed action before it runs.
+  ``gate.guard(fn)`` wraps any function (an order, a promotion, a
+  recommendation) so it only runs when regulog releases it; hand the wrapped
+  function to your framework's own tool constructor.
+"""
+
+from __future__ import annotations
+
 import asyncio
+import concurrent.futures
+import functools
+import inspect
+from abc import ABC, abstractmethod
+from typing import Any, Callable, Dict, List, Mapping, Optional, Union
+
+from regulog_core import ClientProfile, ComplianceVerifier
+
+#: Keys a client-profile dict may carry; anything else is ignored.
+PROFILE_KEYS = ("knowledge_score", "liquid_assets", "age", "risk_tolerance", "is_retail")
 
 
 def result_payload(result: Any) -> Dict[str, Any]:
@@ -26,6 +51,220 @@ def result_payload(result: Any) -> Dict[str, Any]:
     }
 
 
+def error_payload(reason: str) -> Dict[str, Any]:
+    """A fail-closed result for a check that could not run."""
+    return {
+        "compliant": False,
+        "verdict": "escalated",
+        "violations": [],
+        "regulations_cited": [],
+        "regulations_considered": [],
+        "regulations_retrieved": [],
+        "escalation_required": True,
+        "escalation_reasons": [reason],
+        "engines_run": [],
+        "engines_consistent": None,
+        "proof_id": None,
+    }
+
+
+def profile_from_dict(data: Optional[Union[Mapping[str, Any], ClientProfile]]) -> ClientProfile:
+    """Build a ``ClientProfile`` from a dict, using its defaults for missing keys."""
+    if isinstance(data, ClientProfile):
+        return data
+    if data is None:
+        return ClientProfile()
+    if not isinstance(data, Mapping):
+        raise TypeError(f"client_profile must be a dict, got {type(data).__name__}")
+    return ClientProfile(**{k: data[k] for k in PROFILE_KEYS if k in data})
+
+
+async def verify_payload(
+    verifier: ComplianceVerifier,
+    scenario: str,
+    client_profile: Optional[Union[Mapping[str, Any], ClientProfile]] = None,
+    regulations: Optional[List[Any]] = None,
+) -> Dict[str, Any]:
+    """Run ``verifier`` and return :func:`result_payload`; never raises.
+
+    A bad profile or an exception from the verifier (or its search tool)
+    returns :func:`error_payload`: ``compliant=False``, ``verdict="escalated"``.
+    """
+    if not isinstance(scenario, str) or not scenario.strip():
+        return error_payload("no scenario was given, so nothing could be checked")
+    try:
+        profile = profile_from_dict(client_profile)
+        result = await verifier.verify(
+            scenario=scenario, client_profile=profile, regulations=regulations,
+        )
+    except Exception as exc:  # fail closed on any verifier error
+        return error_payload(f"verification failed: {type(exc).__name__}: {exc}")
+    return result_payload(result)
+
+
+def format_verdict(payload: Mapping[str, Any]) -> str:
+    """Render a result dict as text: verdict, cited violations, proof ID."""
+    verdict = payload.get("verdict") or ("released" if payload.get("compliant") else "blocked")
+    lines: List[str] = []
+    if payload.get("compliant"):
+        lines.append("RELEASED: regulog found no violation.")
+    elif verdict == "escalated":
+        lines.append("ESCALATED: regulog cannot release this; it needs review by a person.")
+        for reason in payload.get("escalation_reasons") or []:
+            lines.append(f"  - {reason}")
+    else:
+        lines.append(f"{str(verdict).upper()}: regulog found a violation.")
+    for v in payload.get("violations") or []:
+        ids = v.get("regulation_ids") or payload.get("regulations_cited") or []
+        cite = f"[{', '.join(ids)}] " if ids else ""
+        lines.append(f"  - {cite}{v.get('message') or v.get('predicate', 'violation')}")
+    lines.append(f"Proof ID: {payload.get('proof_id') or 'none'}")
+    return "\n".join(lines)
+
+
+def _run_sync(coro: Any) -> Any:
+    """Run a coroutine from sync code, even when an event loop is running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+class ComplianceBlocked(Exception):
+    """Raised by a guarded action (``on_block="raise"``) that regulog did not release."""
+
+    def __init__(self, payload: Dict[str, Any]):
+        super().__init__(format_verdict(payload))
+        self.payload = payload
+
+
+class ComplianceGate:
+    """Checks a proposed action with regulog before it runs.
+
+    Usage::
+
+        gate = ComplianceGate(regulations=rules, client_profile={"knowledge_score": 2})
+
+        @gate.guard(describe=lambda product, amount: f"Invest £{amount} in {product}")
+        def place_order(product: str, amount: int) -> str:
+            ...
+
+    ``place_order`` keeps its name, docstring and signature, so LangChain,
+    CrewAI and AutoGen build the same tool schema from it. It only runs when
+    the verdict is ``released``. Otherwise it returns :func:`format_verdict`
+    text (``on_block="return"``, the default: the agent sees why) or raises
+    :class:`ComplianceBlocked` (``on_block="raise"``).
+
+    The gate fails closed: an exception while describing the action, building
+    the profile or verifying blocks the action.
+
+    ``client_profile`` pins the profile (the agent cannot change it). Without
+    it the gate reads a ``client_profile`` argument from the call, if any.
+    Every check is appended to ``decisions``.
+    """
+
+    def __init__(
+        self,
+        verifier: Optional[ComplianceVerifier] = None,
+        regulations: Optional[List[Any]] = None,
+        client_profile: Optional[Union[Mapping[str, Any], ClientProfile]] = None,
+        on_block: str = "return",
+    ):
+        if on_block not in ("return", "raise"):
+            raise ValueError("on_block must be 'return' or 'raise'")
+        self.verifier = verifier or ComplianceVerifier()
+        self.regulations = regulations
+        self.client_profile = client_profile
+        self.on_block = on_block
+        self.decisions: List[Dict[str, Any]] = []
+
+    async def acheck(
+        self,
+        scenario: str,
+        client_profile: Optional[Union[Mapping[str, Any], ClientProfile]] = None,
+    ) -> Dict[str, Any]:
+        """Verify ``scenario``; return the result dict (never raises)."""
+        profile = self.client_profile if self.client_profile is not None else client_profile
+        payload = await verify_payload(self.verifier, scenario, profile, self.regulations)
+        self.decisions.append({"scenario": scenario, **payload})
+        return payload
+
+    def check(
+        self,
+        scenario: str,
+        client_profile: Optional[Union[Mapping[str, Any], ClientProfile]] = None,
+    ) -> Dict[str, Any]:
+        """Sync form of :meth:`acheck`."""
+        return _run_sync(self.acheck(scenario, client_profile))
+
+    def guard(
+        self,
+        func: Optional[Callable[..., Any]] = None,
+        *,
+        describe: Optional[Callable[..., str]] = None,
+    ) -> Any:
+        """Wrap ``func`` so it only runs when regulog releases the call.
+
+        ``describe`` receives the call's arguments and returns the scenario
+        text to verify. Without it the call's ``scenario`` argument is used,
+        or else ``"<func name>(<arguments>)"``.
+        """
+        if func is None:
+            return lambda f: self.guard(f, describe=describe)
+
+        sig = inspect.signature(func)
+
+        def _scenario(args: tuple, kwargs: dict) -> tuple:
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            arguments = dict(bound.arguments)
+            if describe is not None:
+                scenario = describe(**arguments)
+            elif isinstance(arguments.get("scenario"), str):
+                scenario = arguments["scenario"]
+            else:
+                rendered = ", ".join(f"{k}={v!r}" for k, v in arguments.items())
+                scenario = f"{func.__name__}({rendered})"
+            return scenario, arguments.get("client_profile")
+
+        def _blocked(payload: Dict[str, Any]) -> str:
+            if self.on_block == "raise":
+                raise ComplianceBlocked(payload)
+            return f"Action '{func.__name__}' was not run.\n{format_verdict(payload)}"
+
+        async def _decide(args: tuple, kwargs: dict) -> Dict[str, Any]:
+            try:
+                scenario, profile = _scenario(args, kwargs)
+            except Exception as exc:  # fail closed
+                payload = error_payload(f"could not describe the action: {exc}")
+                self.decisions.append({"scenario": None, **payload})
+                return payload
+            return await self.acheck(scenario, profile)
+
+        if inspect.iscoroutinefunction(func):
+            @functools.wraps(func)
+            async def aguarded(*args: Any, **kwargs: Any) -> Any:
+                payload = await _decide(args, kwargs)
+                if payload["verdict"] != "released" or not payload["compliant"]:
+                    return _blocked(payload)
+                return await func(*args, **kwargs)
+
+            aguarded.regulog_gate = self  # type: ignore[attr-defined]
+            return aguarded
+
+        @functools.wraps(func)
+        def guarded(*args: Any, **kwargs: Any) -> Any:
+            payload = _run_sync(_decide(args, kwargs))
+            if payload["verdict"] != "released" or not payload["compliant"]:
+                return _blocked(payload)
+            return func(*args, **kwargs)
+
+        guarded.regulog_gate = self  # type: ignore[attr-defined]
+        return guarded
+
+
 class BaseRegulogTool(ABC):
     """Wraps any regulog component as a callable tool.
 
@@ -42,19 +281,8 @@ class BaseRegulogTool(ABC):
         ...
 
     def _run(self, **kwargs: Any) -> Any:
-        """Sync execution — defaults to running async in event loop."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-
-        if loop:
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor() as pool:
-                future = pool.submit(asyncio.run, self._arun(**kwargs))
-                return future.result()
-        else:
-            return asyncio.run(self._arun(**kwargs))
+        """Sync execution: runs ``_arun``, also from inside an event loop."""
+        return _run_sync(self._arun(**kwargs))
 
 
 class BaseRegulogAgent(ABC):
