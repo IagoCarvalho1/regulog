@@ -391,8 +391,8 @@ def carveout_run(text: Optional[str] = None, *, require_approved: bool = False) 
     """
     if not carveout_available():
         raise MissingCapability(
-            "regulog-carveout", "run `uv sync --all-packages --all-extras` "
-            "(carveout needs Python 3.10+)",
+            "regulog-carveout with carveout", "install regulog[carveout]: `uv sync "
+            "--all-packages --all-extras` (carveout needs Python 3.10+)",
         )
     from regulog_carveout import CAVEAT, ONE_LINER, make_record, replay
     from regulog_carveout.hero import (
