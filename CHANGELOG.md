@@ -43,6 +43,12 @@ has been published to PyPI or crates.io yet.
   raises, and `GeneratedComplianceProof.execute_with_engines` raises instead of
   reporting a two-engine verdict.
 
+- **Server mtls mode no longer trusts any `X-Client-Cert` header**
+  ([#6](https://github.com/esploro-group/regulog/issues/6)). The header is believed only
+  from `mtls_trusted_proxies` (required; mtls refuses every request without it), with
+  an optional shared proxy secret and certificate fingerprint pinning. The trust
+  model is documented in `packages/regulog-server/README.md`.
+
 ### Added (verdict shape)
 - `ComplianceResult` gains `verdict` (`released` | `blocked` | `escalated` |
   `refused`), `escalation_reasons`, `derivation_steps`, `audit_trail` and

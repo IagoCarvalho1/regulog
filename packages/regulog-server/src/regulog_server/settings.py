@@ -13,7 +13,9 @@ The defaults are deliberately conservative:
 * ``auth_mode=none`` — the server trusts every caller. In production the
   expectation is either bearer-token auth (``auth_mode=bearer``) or terminating
   mTLS at the reverse proxy and forwarding ``X-Client-Cert``
-  (``auth_mode=mtls``).
+  (``auth_mode=mtls``). In mtls mode the header is only trusted from the
+  addresses in ``mtls_trusted_proxies``; optionally also require a shared
+  proxy secret and pin certificate fingerprints.
 * ``batch_concurrency=16`` — bounds fan-out in ``/v1/verify:batch`` to avoid
   unbounded thread / event-loop pressure.
 """
@@ -55,6 +57,16 @@ class ServerSettings(BaseSettings):
     # --- auth ------------------------------------------------------------
     auth_mode: str = "none"  # none | bearer | mtls
     auth_token: Optional[str] = None
+    # mtls mode trusts X-Client-Cert only from these proxy addresses (IPs or
+    # CIDR ranges). Required when auth_mode=mtls: without it any client that
+    # reaches the port could set the header itself (issue #6).
+    mtls_trusted_proxies: List[str] = Field(default_factory=list)
+    # Optional: a shared secret the proxy sends in X-Regulog-Proxy-Secret.
+    mtls_proxy_secret: Optional[str] = None
+    # Optional: SHA-256 fingerprints (hex, colons allowed) of the client
+    # certificates to admit. The forwarded certificate must be PEM
+    # (URL-encoded is fine, as nginx's $ssl_client_escaped_cert sends it).
+    mtls_allowed_fingerprints: List[str] = Field(default_factory=list)
 
     # --- readiness -------------------------------------------------------
     allow_empty_pack_set: bool = False

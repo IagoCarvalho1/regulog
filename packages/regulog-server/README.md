@@ -43,8 +43,34 @@ Environment variables (all prefixed `REGULOG_SERVER_`):
 | `REGULOG_SERVER_BATCH_CONCURRENCY` | `16` | Bound for `asyncio.gather` in batch endpoint |
 | `REGULOG_SERVER_AUTH_MODE` | `none` | `none`, `bearer`, or `mtls` |
 | `REGULOG_SERVER_AUTH_TOKEN` | `None` | Required when `auth_mode=bearer` |
+| `REGULOG_SERVER_MTLS_TRUSTED_PROXIES` | `[]` | Required when `auth_mode=mtls`: proxy IPs/CIDRs (JSON list) whose `X-Client-Cert` is believed |
+| `REGULOG_SERVER_MTLS_PROXY_SECRET` | `None` | Optional shared secret the proxy sends in `X-Regulog-Proxy-Secret` |
+| `REGULOG_SERVER_MTLS_ALLOWED_FINGERPRINTS` | `[]` | Optional SHA-256 fingerprints of client certificates to admit (JSON list) |
 | `REGULOG_SERVER_ALLOW_EMPTY_PACK_SET` | `false` | Allow `/v1/readyz` to return 200 with no installed packs |
 | `REGULOG_SERVER_CORS_ORIGINS` | `[]` | Permitted origins (JSON list) |
+
+## Authentication and the mtls trust model
+
+`auth_mode=none` (the default) admits every caller: run it only on a trusted
+network or behind your own authenticating proxy.
+
+In `auth_mode=mtls`, TLS with client certificates terminates at your reverse
+proxy, which forwards the verified certificate in `X-Client-Cert`. The server
+cannot see the TLS handshake, so the header is only as trustworthy as the hop
+that set it:
+
+- The header is accepted only when the TCP peer is in
+  `REGULOG_SERVER_MTLS_TRUSTED_PROXIES`. With that list empty, mtls mode refuses
+  every request (500, misconfigured).
+- Optionally, require a shared secret from the proxy
+  (`REGULOG_SERVER_MTLS_PROXY_SECRET`, sent as `X-Regulog-Proxy-Secret`) and pin
+  client certificates by SHA-256 fingerprint
+  (`REGULOG_SERVER_MTLS_ALLOWED_FINGERPRINTS`; the header must carry the PEM, URL-encoded
+  is fine, as with nginx `$ssl_client_escaped_cert`).
+- The proxy must strip any `X-Client-Cert` sent by the client, and the server port
+  must not be reachable except through the proxy.
+
+Health and metrics endpoints stay public in every mode.
 
 ## Endpoints
 
