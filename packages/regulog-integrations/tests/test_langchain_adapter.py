@@ -29,10 +29,10 @@ class TestRegulogComplianceTool:
 
         monkeypatch.setattr(tool._verifier, "verify", AsyncMock(return_value=mock_result))
 
-        result = await tool.run(
-            scenario="I want to invest in Bitcoin",
-            client_profile={"knowledge_score": 2, "is_retail": True},
-        )
+        result = await tool.ainvoke({
+            "scenario": "I want to invest in Bitcoin",
+            "client_profile": {"knowledge_score": 2, "is_retail": True},
+        })
         assert result["compliant"] is False
         assert len(result["violations"]) > 0
         assert result["proof_id"] == "regulog-TEST-001"
@@ -50,7 +50,7 @@ class TestRegulogRegulationRetriever:
         ]
         monkeypatch.setattr(tool._search_tool, "search", AsyncMock(return_value=mock_result))
 
-        result = await tool.run(query="suitability rules", top_k=3)
+        result = await tool.ainvoke({"query": "suitability rules", "top_k": 3})
         assert len(result) == 1
         assert result[0]["id"] == "COBS_9_2_1R"
 

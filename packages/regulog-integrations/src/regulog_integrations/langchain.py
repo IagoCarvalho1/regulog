@@ -1,108 +1,143 @@
 """LangChain integration for regulog.
 
-Wraps regulog components as LangChain BaseTool subclasses.
-Optional dependency: `pip install regulog-integrations[langchain]`
+Wraps regulog components as LangChain ``BaseTool`` subclasses, so they work
+with ``langchain.agents.create_agent``, LangGraph's ``ToolNode`` and any
+runnable that takes tools. Invoke them the LangChain way:
+``await tool.ainvoke({...})`` or ``tool.invoke({...})``.
+
+To guard an action tool (only run it when regulog releases it), wrap the
+function with :class:`regulog_integrations.base.ComplianceGate` and pass it to
+``langchain_core.tools.tool`` / ``StructuredTool.from_function``.
+
+Optional dependency: ``pip install regulog-integrations[langchain]``
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Type
+
+from pydantic import BaseModel, Field
 
 from regulog_integrations.base import BaseRegulogTool  # noqa: F401  (re-exported for parity)
-from regulog_integrations.base import result_payload
+from regulog_integrations.base import (
+    ComplianceGate,
+    _run_sync,
+    format_verdict,
+    verify_payload,
+)
 from regulog_core import ComplianceVerifier, ClientProfile, PythonDatalogBackend, Fact, Rule  # noqa: F401
 from regulog_search import ZVectorSearchTool
 
 try:
-    from langchain.tools import BaseTool
-    from langchain_core.runnables import RunnableLambda, RunnableSequence
+    from langchain_core.tools import BaseTool
     LANGCHAIN_AVAILABLE = True
 except ImportError:
     LANGCHAIN_AVAILABLE = False
     BaseTool = object
-    RunnableLambda = None
-    RunnableSequence = None
+
+_INSTALL_HINT = "LangChain is not installed. Install it with: pip install regulog-integrations[langchain]"
+
+
+class ComplianceInput(BaseModel):
+    """Arguments the model passes to ``regulog_compliance``."""
+
+    scenario: str = Field(description="The proposed action or recommendation, in plain words.")
+    client_profile: Dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Client facts: knowledge_score (1-5), liquid_assets, age, "
+            "risk_tolerance (low/medium/high), is_retail (bool)."
+        ),
+    )
+
+
+class RetrieverInput(BaseModel):
+    """Arguments the model passes to ``regulog_regulation_retriever``."""
+
+    query: str = Field(description="What to search the regulations for.")
+    top_k: int = Field(default=5, description="How many regulations to return.")
+
+
+class DatalogInput(BaseModel):
+    """Arguments for ``regulog_datalog_executor``."""
+
+    datalog_code: str = Field(description="Datalog rules to run.")
+    facts: List[str] = Field(
+        default_factory=list,
+        description="Ground facts such as 'is_retail(true)'; the trailing period is optional.",
+    )
 
 
 class RegulogComplianceTool(BaseTool if LANGCHAIN_AVAILABLE else object):
-    """LangChain tool that verifies compliance for an investment scenario.
+    """LangChain tool that verifies a scenario and returns the result dict.
 
-    Input: scenario (str), client_profile (dict)
-    Output: ComplianceResult dict
+    The model supplies ``scenario`` and ``client_profile``. The rules come from
+    the operator: pass ``regulations=`` (a list of ``{id, text}``), or a
+    ``verifier`` wired to a search tool. ``client_profile=`` pins the profile
+    so the model cannot change it.
     """
 
     name: str = "regulog_compliance"
     description: str = (
-        "Verify whether an investment scenario is compliant with regulations. "
-        "Input should include 'scenario' (str) and optionally 'client_profile' (dict) "
-        "with keys: knowledge_score, liquid_assets, age, risk_tolerance, is_retail, "
-        "and 'regulations' (list of {id, text}) to check against. Act only if the "
-        "result's 'compliant' is true; 'verdict' is released, blocked or escalated."
+        "Verify whether a proposed investment action is compliant with regulations. "
+        "Pass 'scenario' (str) and 'client_profile' (dict with knowledge_score, "
+        "liquid_assets, age, risk_tolerance, is_retail). Act only if the result's "
+        "'compliant' is true; 'verdict' is released, blocked or escalated, and "
+        "'proof_id' identifies the proof."
     )
+    args_schema: Type[BaseModel] = ComplianceInput
 
-    def __init__(self, verifier: Optional[ComplianceVerifier] = None):
+    def __init__(
+        self,
+        verifier: Optional[ComplianceVerifier] = None,
+        regulations: Optional[List[Any]] = None,
+        client_profile: Optional[Mapping[str, Any]] = None,
+    ):
         if not LANGCHAIN_AVAILABLE:
-            raise ImportError("LangChain is not installed. Install it with: pip install regulog-integrations[langchain]")
+            raise ImportError(_INSTALL_HINT)
         super().__init__()
         self._verifier = verifier or ComplianceVerifier()
+        self._regulations = regulations
+        self._pinned_profile = client_profile
 
-    async def _arun(self, **kwargs: Any) -> Dict[str, Any]:
-        scenario = kwargs.get("scenario", "")
-        profile_data = kwargs.get("client_profile", {})
-        profile = ClientProfile(
-            knowledge_score=profile_data.get("knowledge_score", 3),
-            liquid_assets=profile_data.get("liquid_assets", 0),
-            age=profile_data.get("age", 35),
-            risk_tolerance=profile_data.get("risk_tolerance", "medium"),
-            is_retail=profile_data.get("is_retail", True),
-        )
-        result = await self._verifier.verify(
-            scenario=scenario,
-            client_profile=profile,
-            regulations=kwargs.get("regulations"),
-        )
-        return result_payload(result)
-
-    def _run(self, **kwargs: Any) -> Dict[str, Any]:
-        import asyncio
-        return asyncio.run(self._arun(**kwargs))
-
-    async def run(
+    async def averify(
         self,
         scenario: str,
-        client_profile: Optional[Dict[str, Any]] = None,
-        regulations: Optional[List[Dict[str, Any]]] = None,
+        client_profile: Optional[Mapping[str, Any]] = None,
+        regulations: Optional[List[Any]] = None,
     ) -> Dict[str, Any]:
-        """Convenience async entry point.
+        """Verify directly (not through LangChain); never raises.
 
-        Pass the ``regulations`` to check. Without them the verifier has no
-        rules and the verdict is ``escalated`` (it fails closed).
+        ``regulations`` overrides the tool's own rule set for this call.
         """
-        return await self._arun(
-            scenario=scenario, client_profile=(client_profile or {}), regulations=regulations,
-        )
+        profile = self._pinned_profile if self._pinned_profile is not None else client_profile
+        regs = regulations if regulations is not None else self._regulations
+        return await verify_payload(self._verifier, scenario, profile, regs)
+
+    async def _arun(self, scenario: str, client_profile: Optional[Dict[str, Any]] = None,
+                    **_: Any) -> Dict[str, Any]:
+        return await self.averify(scenario, client_profile)
+
+    def _run(self, scenario: str, client_profile: Optional[Dict[str, Any]] = None,
+             **_: Any) -> Dict[str, Any]:
+        return _run_sync(self.averify(scenario, client_profile))
 
 
 class RegulogRegulationRetriever(BaseTool if LANGCHAIN_AVAILABLE else object):
-    """LangChain tool that retrieves relevant regulations for a query.
-
-    Input: query (str), top_k (int)
-    Output: list of regulation dicts
-    """
+    """LangChain tool that retrieves relevant regulations for a query."""
 
     name: str = "regulog_regulation_retriever"
     description: str = (
         "Retrieve relevant financial regulations for a given query. "
-        "Input should include 'query' (str) and optionally 'top_k' (int, default=5)."
+        "Pass 'query' (str) and optionally 'top_k' (int, default 5)."
     )
+    args_schema: Type[BaseModel] = RetrieverInput
 
     def __init__(self, search_tool: Optional[ZVectorSearchTool] = None):
         if not LANGCHAIN_AVAILABLE:
-            raise ImportError("LangChain is not installed. Install it with: pip install regulog-integrations[langchain]")
+            raise ImportError(_INSTALL_HINT)
         super().__init__()
         self._search_tool = search_tool or ZVectorSearchTool()
 
-    async def _arun(self, **kwargs: Any) -> List[Dict[str, Any]]:
-        query = kwargs.get("query", "")
-        top_k = kwargs.get("top_k", 5)
+    async def _arun(self, query: str, top_k: int = 5, **_: Any) -> List[Dict[str, Any]]:
         results = await self._search_tool.search(query, top_k=top_k)
         return [
             {
@@ -117,39 +152,29 @@ class RegulogRegulationRetriever(BaseTool if LANGCHAIN_AVAILABLE else object):
             for r in results
         ]
 
-    def _run(self, **kwargs: Any) -> List[Dict[str, Any]]:
-        import asyncio
-        return asyncio.run(self._arun(**kwargs))
-
-    async def run(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
-        """Convenience async entry point."""
-        return await self._arun(query=query, top_k=top_k)
+    def _run(self, query: str, top_k: int = 5, **_: Any) -> List[Dict[str, Any]]:
+        return _run_sync(self._arun(query=query, top_k=top_k))
 
 
 class RegulogDatalogExecutor(BaseTool if LANGCHAIN_AVAILABLE else object):
-    """LangChain tool that executes a Datalog program against facts.
-
-    Input: datalog_code (str), facts (list of strings)
-    Output: proof result dict
-    """
+    """LangChain tool that executes a Datalog program against facts."""
 
     name: str = "regulog_datalog_executor"
     description: str = (
         "Execute a Datalog proof program against ground facts. "
-        "Input should include 'datalog_code' (str) and 'facts' (list of strings like 'client_profile(3, 50000, 35, medium, retail)')."
+        "Pass 'datalog_code' (str) and 'facts' (list of strings like "
+        "'client_profile(3, 50000, 35, medium, retail)')."
     )
+    args_schema: Type[BaseModel] = DatalogInput
 
-    def __init__(self):
+    def __init__(self) -> None:
         if not LANGCHAIN_AVAILABLE:
-            raise ImportError("LangChain is not installed. Install it with: pip install regulog-integrations[langchain]")
+            raise ImportError(_INSTALL_HINT)
         super().__init__()
 
-    def _run(self, **kwargs: Any) -> Dict[str, Any]:
-        datalog_code = kwargs.get("datalog_code", "")
-        fact_strings = kwargs.get("facts", [])
-
+    def _run(self, datalog_code: str, facts: Optional[List[str]] = None, **_: Any) -> Dict[str, Any]:
         backend = PythonDatalogBackend()
-        for fs in fact_strings:
+        for fs in facts or []:
             line = fs.strip()
             if not line.endswith("."):
                 line = line + "."
@@ -162,61 +187,43 @@ class RegulogDatalogExecutor(BaseTool if LANGCHAIN_AVAILABLE else object):
             "facts": [str(f) for f in proof.facts],
         }
 
-    async def run(self, datalog_code: str, facts: List[str]) -> Dict[str, Any]:
-        """Convenience async entry point."""
+    async def _arun(self, datalog_code: str, facts: Optional[List[str]] = None,
+                    **_: Any) -> Dict[str, Any]:
         return self._run(datalog_code=datalog_code, facts=facts)
 
 
 class RegulogComplianceChain:
-    """Pre-built LangChain Runnable: retriever → verifier → formatter."""
+    """Retrieve -> verify -> format, as one async call."""
 
     def __init__(
         self,
         retriever: Optional[RegulogRegulationRetriever] = None,
         verifier: Optional[RegulogComplianceTool] = None,
     ):
-        if not LANGCHAIN_AVAILABLE or RunnableSequence is None:
-            raise ImportError("LangChain is not installed. Install it with: pip install regulog-integrations[langchain]")
+        if not LANGCHAIN_AVAILABLE:
+            raise ImportError(_INSTALL_HINT)
         self.retriever = retriever or RegulogRegulationRetriever()
         self.verifier = verifier or RegulogComplianceTool()
 
     def __call__(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         """Run the chain synchronously."""
-        import asyncio
-        return asyncio.run(self.arun(inputs))
+        return _run_sync(self.arun(inputs))
 
     async def arun(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         """Run the chain asynchronously."""
         scenario = inputs.get("scenario", "")
-        client_profile = inputs.get("client_profile", {})
-
-        # Step 1: Retrieve regulations
-        regulations = await self.retriever.run(query=scenario, top_k=5)
-
-        # Step 2: Verify compliance
-        result = await self.verifier.run(
-            scenario=scenario, client_profile=client_profile, regulations=regulations,
+        regulations = await self.retriever.ainvoke({"query": scenario, "top_k": 5})
+        result = await self.verifier.averify(
+            scenario, inputs.get("client_profile") or {}, regulations,
         )
         result["regulations_retrieved"] = [r["id"] for r in regulations]
+        return {"response": format_verdict(result), "regulations": regulations, **result}
 
-        # Step 3: Format response
-        response_lines = []
-        if result["compliant"]:
-            response_lines.append("This investment appears compliant.")
-        elif result.get("verdict") == "escalated":
-            response_lines.append("I cannot recommend this yet: it needs review by a person.")
-            for reason in result.get("escalation_reasons") or []:
-                response_lines.append(f"  - {reason}")
-        else:
-            response_lines.append("I cannot recommend this investment.")
-            for v in result["violations"]:
-                response_lines.append(f"  - {v['message']}")
 
-        response_lines.append(f"Regulations cited: {', '.join(result['regulations_cited'][:3])}")
-        response_lines.append(f"Proof ID: {result['proof_id']}")
-
-        return {
-            "response": "\n".join(response_lines),
-            "regulations": regulations,
-            **result,
-        }
+__all__ = [
+    "ComplianceGate",
+    "RegulogComplianceTool",
+    "RegulogRegulationRetriever",
+    "RegulogDatalogExecutor",
+    "RegulogComplianceChain",
+]
