@@ -1,22 +1,111 @@
 """CrewAI integration for regulog.
 
-Wraps regulog as CrewAI Agent + Task + Crew.
-Optional dependency: `pip install regulog-integrations[crewai]`
+Wraps regulog as CrewAI tools, an Agent, Tasks and a Crew. The compliance
+agent gets two real tools (``regulog_regulation_search`` and
+``regulog_compliance``), so the verdict it reports comes from regulog, not
+from the model.
+
+To guard an action tool (only run it when regulog releases it), wrap the
+function with :class:`regulog_integrations.base.ComplianceGate` and pass it
+to ``crewai.tools.tool``.
+
+Optional dependency: ``pip install regulog-integrations[crewai]``
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Type
+
+from pydantic import BaseModel, Field
 
 from regulog_core import ComplianceVerifier, ClientProfile  # noqa: F401
 from regulog_search import ZVectorSearchTool
 
+from regulog_integrations.base import ComplianceGate, _run_sync, verify_payload
+
 try:
     from crewai import Agent, Task, Crew
+    from crewai.tools import BaseTool as CrewBaseTool
     CREWAI_AVAILABLE = True
 except ImportError:
     CREWAI_AVAILABLE = False
     Agent = None
     Task = None
     Crew = None
+    CrewBaseTool = object
+
+_INSTALL_HINT = "CrewAI is not installed. Install it with: pip install regulog-integrations[crewai]"
+
+
+class _ComplianceArgs(BaseModel):
+    scenario: str = Field(description="The proposed action or recommendation, in plain words.")
+    client_profile: Dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Client facts: knowledge_score (1-5), liquid_assets, age, "
+            "risk_tolerance (low/medium/high), is_retail (bool)."
+        ),
+    )
+
+
+class _SearchArgs(BaseModel):
+    query: str = Field(description="What to search the regulations for.")
+    top_k: int = Field(default=5, description="How many regulations to return.")
+
+
+class RegulogComplianceCrewTool(CrewBaseTool):
+    """CrewAI tool that verifies a scenario and returns the result dict.
+
+    Never raises: a verifier error returns an ``escalated`` result. Pass
+    ``regulations=`` for a fixed rule set, or a ``verifier`` wired to a search
+    tool; ``client_profile=`` pins the profile so the model cannot change it.
+    """
+
+    name: str = "regulog_compliance"
+    description: str = (
+        "Verify whether a proposed investment action is compliant with regulations. "
+        "Returns compliant, verdict (released/blocked/escalated), violations with "
+        "regulation_ids, and proof_id. Act only if compliant is true."
+    )
+    args_schema: Type[BaseModel] = _ComplianceArgs
+
+    def __init__(
+        self,
+        verifier: Optional[ComplianceVerifier] = None,
+        regulations: Optional[List[Any]] = None,
+        client_profile: Optional[Mapping[str, Any]] = None,
+        **kwargs: Any,
+    ):
+        if not CREWAI_AVAILABLE:
+            raise ImportError(_INSTALL_HINT)
+        super().__init__(**kwargs)
+        self._verifier = verifier or ComplianceVerifier()
+        self._regulations = regulations
+        self._pinned_profile = client_profile
+
+    def _run(self, scenario: str, client_profile: Optional[Dict[str, Any]] = None,
+             **_: Any) -> Dict[str, Any]:
+        profile = self._pinned_profile if self._pinned_profile is not None else client_profile
+        return _run_sync(verify_payload(self._verifier, scenario, profile, self._regulations))
+
+
+class RegulogSearchCrewTool(CrewBaseTool):
+    """CrewAI tool that retrieves relevant regulations for a query."""
+
+    name: str = "regulog_regulation_search"
+    description: str = "Search financial regulations; returns id, title, text and authority."
+    args_schema: Type[BaseModel] = _SearchArgs
+
+    def __init__(self, search_tool: Optional[ZVectorSearchTool] = None, **kwargs: Any):
+        if not CREWAI_AVAILABLE:
+            raise ImportError(_INSTALL_HINT)
+        super().__init__(**kwargs)
+        self._search_tool = search_tool or ZVectorSearchTool()
+
+    def _run(self, query: str, top_k: int = 5, **_: Any) -> List[Dict[str, Any]]:
+        results = _run_sync(self._search_tool.search(query, top_k=top_k))
+        return [
+            {"id": r.id, "title": r.title, "text": r.text, "authority": r.authority}
+            for r in results
+        ]
 
 
 class ComplianceAgent:
@@ -29,8 +118,8 @@ class ComplianceAgent:
     )
     DEFAULT_BACKSTORY = (
         "You are a senior compliance officer with deep expertise in FCA regulations. "
-        "You never make recommendations without verifying them against formal proofs. "
-        "You cite specific regulation IDs in every response."
+        "You never make recommendations without verifying them with the regulog_compliance "
+        "tool. You cite specific regulation IDs and the proof ID in every response."
     )
 
     def __init__(
@@ -40,14 +129,15 @@ class ComplianceAgent:
         backstory: Optional[str] = None,
         llm: Optional[Any] = None,
         tools: Optional[List[Any]] = None,
+        verbose: bool = False,
     ):
         if not CREWAI_AVAILABLE:
-            raise ImportError("CrewAI is not installed. Install it with: pip install regulog-integrations[crewai]")
+            raise ImportError(_INSTALL_HINT)
         self.agent = Agent(
             role=role or self.DEFAULT_ROLE,
             goal=goal or self.DEFAULT_GOAL,
             backstory=backstory or self.DEFAULT_BACKSTORY,
-            verbose=True,
+            verbose=verbose,
             allow_delegation=False,
             llm=llm,
             tools=tools or [],
@@ -55,45 +145,49 @@ class ComplianceAgent:
 
 
 class RegulationSearchTask:
-    """CrewAI Task that searches regulations using regulog."""
+    """CrewAI Task: retrieve the regulations relevant to ``{scenario}``."""
 
     def __init__(self, search_tool: Optional[ZVectorSearchTool] = None, agent: Optional[Any] = None):
         if not CREWAI_AVAILABLE:
-            raise ImportError("CrewAI is not installed. Install it with: pip install regulog-integrations[crewai]")
+            raise ImportError(_INSTALL_HINT)
         self.search_tool = search_tool or ZVectorSearchTool()
         self.task = Task(
             description=(
-                "Search for relevant financial regulations based on the user's investment scenario. "
-                "Return the top 5 most relevant regulations with their IDs, titles, and full text."
+                "Use the regulog_regulation_search tool to find the regulations relevant "
+                "to this investment scenario: {scenario}. Return their IDs, titles and text."
             ),
-            expected_output="A list of relevant regulation objects with id, title, text, and authority.",
+            expected_output="A list of relevant regulations with id, title, text, and authority.",
             agent=agent,
         )
 
 
 class ComplianceVerifyTask:
-    """CrewAI Task that runs Datalog compliance verification."""
+    """CrewAI Task: verify ``{scenario}`` for ``{client_profile}`` with regulog."""
 
     def __init__(self, verifier: Optional[ComplianceVerifier] = None, agent: Optional[Any] = None):
         if not CREWAI_AVAILABLE:
-            raise ImportError("CrewAI is not installed. Install it with: pip install regulog-integrations[crewai]")
+            raise ImportError(_INSTALL_HINT)
         self.verifier = verifier or ComplianceVerifier()
         self.task = Task(
             description=(
-                "Verify compliance of the investment scenario against the retrieved regulations. "
-                "Build Datalog facts from the client profile and scenario, run forward-chaining inference, "
-                "and report any violations with regulation citations and proof ID."
+                "Call the regulog_compliance tool with scenario={scenario} and "
+                "client_profile={client_profile}. Report its verdict, every violation with "
+                "its regulation IDs, and the proof ID. Do not recommend the investment "
+                "unless compliant is true."
             ),
-            expected_output="A compliance result with compliant (bool), violations (list), and proof_id (str).",
+            expected_output="The regulog verdict, cited regulation IDs, and the proof ID.",
             agent=agent,
         )
 
 
 class ComplianceCrew:
-    """Pre-built CrewAI Crew for compliance verification.
+    """Pre-built CrewAI Crew: one compliance agent, search then verify.
 
-    Pass ``llm=`` to inject a stub LLM in tests, or to swap the model used by
-    the underlying compliance agent without subclassing.
+    The agent carries :class:`RegulogSearchCrewTool` and
+    :class:`RegulogComplianceCrewTool` built from ``search_tool`` and
+    ``verifier``. Pass ``regulations=`` to verify against a fixed rule set
+    instead of the search results. ``llm=`` is any CrewAI LLM (or a
+    ``crewai.BaseLLM`` stub in tests).
     """
 
     def __init__(
@@ -101,18 +195,39 @@ class ComplianceCrew:
         search_tool: Optional[ZVectorSearchTool] = None,
         verifier: Optional[ComplianceVerifier] = None,
         llm: Optional[Any] = None,
+        regulations: Optional[List[Any]] = None,
+        verbose: bool = False,
     ):
         if not CREWAI_AVAILABLE:
-            raise ImportError("CrewAI is not installed. Install it with: pip install regulog-integrations[crewai]")
-        self.compliance_agent = ComplianceAgent(llm=llm)
+            raise ImportError(_INSTALL_HINT)
+        search_tool = search_tool or ZVectorSearchTool()
+        verifier = verifier or ComplianceVerifier(search_tool=search_tool)
+        self.tools = [
+            RegulogSearchCrewTool(search_tool=search_tool),
+            RegulogComplianceCrewTool(verifier=verifier, regulations=regulations),
+        ]
+        self.compliance_agent = ComplianceAgent(llm=llm, tools=self.tools, verbose=verbose)
         self.search_task = RegulationSearchTask(search_tool=search_tool, agent=self.compliance_agent.agent)
         self.verify_task = ComplianceVerifyTask(verifier=verifier, agent=self.compliance_agent.agent)
         self.crew = Crew(
             agents=[self.compliance_agent.agent],
             tasks=[self.search_task.task, self.verify_task.task],
-            verbose=True,
+            verbose=verbose,
         )
 
     def kickoff(self, inputs: Optional[Dict[str, Any]] = None) -> Any:
-        """Run the crew."""
+        """Run the crew. ``inputs`` needs ``scenario``; ``client_profile`` defaults to ``{}``."""
+        inputs = dict(inputs or {})
+        inputs.setdefault("client_profile", {})
         return self.crew.kickoff(inputs=inputs)
+
+
+__all__ = [
+    "ComplianceGate",
+    "RegulogComplianceCrewTool",
+    "RegulogSearchCrewTool",
+    "ComplianceAgent",
+    "RegulationSearchTask",
+    "ComplianceVerifyTask",
+    "ComplianceCrew",
+]
