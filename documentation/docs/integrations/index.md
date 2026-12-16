@@ -76,7 +76,7 @@ Every adapter returns the same dict for a verification:
 }
 ```
 
-Act only when `compliant` is `true`. `verdict` is `released`, `blocked` or `escalated` (no rule fired, but the rules cannot vouch for the request, so a person must review it). The adapters fail closed: a verifier or search error gives `escalated` with the error in `escalation_reasons` and `proof_id: null`.
+Act only when `compliant` is `true`. `verdict` is `released`, `blocked` or `escalated` (no rule fired, but the rules cannot vouch for the request, so a person must review it). The adapters fail closed: a verifier or search error gives `escalated` with the error in `escalation_reasons` and `proof_id: null`. A client-profile field the agent leaves out takes a default and is listed in `profile_defaults`; if a rule that could fire depends on it (for example `knowledge_score` for a high-risk product), the verdict is `escalated`, not `released`.
 
 ---
 

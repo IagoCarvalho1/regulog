@@ -285,6 +285,13 @@ def _suitability_facts(text: str, profile: ClientProfile) -> Tuple[List[Fact], L
     facts.append(Fact("client_knowledge", ("CLIENT", "low" if profile.knowledge_score <= 2
                                            else "adequate")))
     facts.append(Fact("risk_tolerance", ("CLIENT", profile.risk_tolerance)))
+    if risk == "high":
+        # A default is not evidence (issue #52): a high-risk check that rests on a
+        # field the caller did not supply escalates.
+        for name in ("knowledge_score", "risk_tolerance"):
+            if name in profile.defaulted:
+                gaps.append(f"client profile field '{name}' was not supplied, so the "
+                            "suitability rules that depend on it could not be checked")
     amount = parse_amount(text)
     # Datalog here has no arithmetic, so the threshold is computed by the caller
     # and passed in as a derived boolean fact.

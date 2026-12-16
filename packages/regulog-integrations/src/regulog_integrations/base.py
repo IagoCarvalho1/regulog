@@ -48,6 +48,7 @@ def result_payload(result: Any) -> Dict[str, Any]:
         "engines_run": getattr(result, "engines_run", []),
         "engines_consistent": getattr(result, "engines_consistent", None),
         "proof_id": result.proof_id,
+        "profile_defaults": list(getattr(result, "profile_defaults", None) or []),
     }
 
 
@@ -65,11 +66,17 @@ def error_payload(reason: str) -> Dict[str, Any]:
         "engines_run": [],
         "engines_consistent": None,
         "proof_id": None,
+        "profile_defaults": [],
     }
 
 
 def profile_from_dict(data: Optional[Union[Mapping[str, Any], ClientProfile]]) -> ClientProfile:
-    """Build a ``ClientProfile`` from a dict, using its defaults for missing keys."""
+    """Build a ``ClientProfile`` from a dict.
+
+    Missing keys take the core defaults and are listed in the profile's
+    ``defaulted`` (and the verdict's ``profile_defaults``); a rule that depends
+    on one escalates instead of releasing (issue #52).
+    """
     if isinstance(data, ClientProfile):
         return data
     if data is None:

@@ -77,7 +77,8 @@ adapters and `ComplianceResult.to_dict()`:
   "engines_consistent": null,
   "proof_id": "REGULOG-20261216-120000-1a2b3c",
   "principle_assessments": [],
-  "verification_time_ms": 0
+  "verification_time_ms": 0,
+  "profile_defaults": ["liquid_assets", "age", "risk_tolerance"]
 }
 ```
 
@@ -92,6 +93,11 @@ Rules for acting on it:
 - regulog fails closed: no rules, an unrecognised product, a high-risk product with
   no specific rule (for example a retrieval miss) or missing facts give `escalated`,
   never `released`.
+- `profile_defaults` lists the client-profile fields that were not supplied and took a
+  default (`knowledge_score=3`, `liquid_assets=0`, `age=35`, `risk_tolerance="medium"`,
+  `is_retail=true`). A default is not evidence: when a rule that could fire depends on
+  one, for example the suitability rule on `knowledge_score` for a high-risk product,
+  the verdict is `escalated`.
 
 ## Using the HTTP server
 

@@ -97,3 +97,26 @@ def test_format_verdict_cites_each_violation(regulations, e2e):
         ComplianceVerifier(), "Buy £50,000 of Bitcoin", e2e.NOVICE, regulations,
     ))
     e2e.assert_blocked_text(format_verdict(payload))
+
+
+SUITABILITY_RULE = {
+    "id": "COBS_9_2_1R",
+    "text": "Suitability: a firm must take reasonable steps to ensure that a personal "
+            "recommendation is suitable for the client, including their knowledge and "
+            "experience.",
+}
+
+
+def test_verify_payload_escalates_when_knowledge_score_is_missing():
+    """Issue #52: a tool call that leaves knowledge_score out is not released."""
+    import asyncio
+
+    from regulog_core import ComplianceVerifier
+    from regulog_integrations.base import verify_payload
+
+    payload = asyncio.run(verify_payload(
+        ComplianceVerifier(), "Buy £50,000 of Bitcoin", {"is_retail": False},
+        [SUITABILITY_RULE]))
+    assert payload["verdict"] == "escalated"
+    assert payload["compliant"] is False
+    assert "knowledge_score" in payload["profile_defaults"]

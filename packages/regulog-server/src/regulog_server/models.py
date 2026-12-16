@@ -25,15 +25,20 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ClientProfileModel(BaseModel):
-    """Wire shape for :class:`regulog_core.ClientProfile`."""
+    """Wire shape for :class:`regulog_core.ClientProfile`.
+
+    Every field is optional. A field left out takes the core default and is
+    reported in the verdict's ``profile_defaults``; a rule that depends on a
+    defaulted field escalates instead of releasing (issue #52).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    knowledge_score: int = Field(default=3, ge=1, le=5)
-    liquid_assets: int = Field(default=0, ge=0)
-    age: int = Field(default=35, ge=0, le=130)
-    risk_tolerance: str = Field(default="medium")
-    is_retail: bool = Field(default=True)
+    knowledge_score: Optional[int] = Field(default=None, ge=1, le=5)
+    liquid_assets: Optional[int] = Field(default=None, ge=0)
+    age: Optional[int] = Field(default=None, ge=0, le=130)
+    risk_tolerance: Optional[str] = Field(default=None)
+    is_retail: Optional[bool] = Field(default=None)
 
 
 class RegulationModel(BaseModel):
@@ -120,6 +125,10 @@ class VerifyResponse(BaseModel):
         description="Whether independent engines agreed; null when only one engine ran.",
     )
     verification_time_ms: int = 0
+    profile_defaults: List[str] = Field(
+        default_factory=list,
+        description="Client-profile fields that were not supplied and took a default.",
+    )
 
 
 # ---------------------------------------------------------------------------

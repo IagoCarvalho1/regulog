@@ -10,6 +10,15 @@ has been published to PyPI or crates.io yet.
 ## [Unreleased]
 
 ### Fixed (correctness and fail-open bugs)
+- **A missing client-profile field no longer decides a verdict**
+  ([#52](https://github.com/esploro-group/regulog/issues/52)). `ClientProfile`
+  records the fields that were not supplied (`defaulted`), and every verdict lists them
+  in `profile_defaults`. When a rule that could fire depends on one (the suitability
+  rule on `knowledge_score` for a high-risk product, in `ComplianceVerifier` and the
+  `suitability` sample pack), the verdict is `escalated` instead of being computed on
+  the default. The server's `client_profile` fields are all optional, and an omitted
+  one is reported rather than silently filled. Sample proof records store only the
+  supplied profile fields.
 - **The verifier fails closed** ([#1](https://github.com/esploro-group/regulog/issues/1)).
   `ComplianceVerifier` no longer releases a request it cannot vouch for: with no
   regulations, an unrecognised product, or a high-risk product with no rule specific

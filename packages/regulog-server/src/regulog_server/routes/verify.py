@@ -131,6 +131,7 @@ def _result_to_response(result: Any, *, fallback_proof_id: str) -> VerifyRespons
         engines_run=list(result.engines_run or []),
         engines_consistent=result.engines_consistent,
         verification_time_ms=int(result.verification_time_ms or 0),
+        profile_defaults=list(getattr(result, "profile_defaults", None) or []),
     )
 
 

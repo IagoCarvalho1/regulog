@@ -96,6 +96,7 @@ VERDICT_EXAMPLE: Dict[str, Any] = {
     "engines_consistent": None,
     "proof_id": "REGULOG-20261216-120000-1a2b3c",
     "verification_time_ms": 0,
+    "profile_defaults": ["liquid_assets", "age", "risk_tolerance"],
 }
 
 EXAMPLE_COMMAND = (
@@ -107,6 +108,9 @@ EXAMPLE_COMMAND = (
 NOTES = [
     "Act only when verdict == \"released\" (compliant is true). Treat escalated like blocked.",
     "engines_consistent is null when only one engine ran; true/false when two ran.",
+    "profile_defaults lists the client-profile fields you did not supply. A default is not "
+    "evidence: if a rule that could fire depends on one (e.g. knowledge_score for a "
+    "high-risk product), the verdict is escalated, not released.",
     "regulations_cited lists only the rules that fired; regulations_considered lists all evaluated.",
     "Sample rules are illustrative paraphrases, not legal advice. Review any rule before relying on it.",
     "Python: from regulog_core import ComplianceVerifier, ClientProfile; "

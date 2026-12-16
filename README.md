@@ -298,6 +298,11 @@ regulog is **experimental (v0.3)**. Please read this before relying on it.
   can still miss a rule that a covered product needs, so for a small rule pack check every rule.
   `regulations_cited` lists only the rules that fired; `regulations_considered` and
   `regulations_retrieved` list what was checked.
+- **A missing client-profile field is not evidence.** A field you leave out takes a default
+  (`knowledge_score=3`, `is_retail=true`, ...) and is listed in the verdict's `profile_defaults`.
+  When a rule that could fire depends on a defaulted field, such as the suitability rule on
+  `knowledge_score` for a high-risk product, the verdict is `escalated`, not `released`
+  ([#52](https://github.com/esploro-group/regulog/issues/52)).
 - **Dual-engine agreement is reported honestly.** The plain `ComplianceVerifier` runs one engine
   and reports `engines_consistent: null`. The sample packs run both a Datalog encoding and an audit
   checklist and return `refused` when they disagree. In `regulog-runtime`, without the Squirrel VM

@@ -262,6 +262,7 @@ class ComplianceVerifier:
             steps.append({**step, "regulation_ids": list(rule_sources.get(pred, []))})
 
         reasons = self._coverage_gaps(product, considered, rule_sources)
+        reasons += self._defaulted_profile_gaps(profile, is_high_risk, rule_sources)
 
         compliant = not violations
         escalation_required = False
@@ -288,7 +289,43 @@ class ComplianceVerifier:
             engines_consistent=None,
             proof_id=proof_id,
             verification_time_ms=0,
+            profile_defaults=list(profile.defaulted),
         )
+
+    #: Rule (by head predicate) -> the client-profile fields it depends on, for
+    #: the ones whose default is not the conservative value. ``is_retail``
+    #: defaults to True, which can only make a retail rule fire, so it is not
+    #: listed.
+    PROFILE_DEPENDENCIES = {
+        "violation_unsuitable": ("knowledge_score",),
+    }
+
+    def _defaulted_profile_gaps(
+        self,
+        profile: ClientProfile,
+        is_high_risk: bool,
+        rule_sources: Dict[str, List[str]],
+    ) -> List[str]:
+        """Reasons a release would rest on a defaulted client-profile field (issue #52).
+
+        A field the caller did not supply is not evidence. When a rule that
+        applies to this request (a high-risk product) depends on such a field,
+        the request is escalated instead of being decided on the default.
+        """
+        if not is_high_risk:
+            return []
+        reasons: List[str] = []
+        for head, fields in self.PROFILE_DEPENDENCIES.items():
+            if head not in rule_sources:
+                continue
+            for name in fields:
+                if name in profile.defaulted:
+                    regs = ", ".join(rule_sources[head])
+                    reasons.append(
+                        f"client profile field '{name}' was not supplied, so the rule "
+                        f"from {regs} that depends on it could not be checked"
+                    )
+        return reasons
 
     def _coverage_gaps(
         self,

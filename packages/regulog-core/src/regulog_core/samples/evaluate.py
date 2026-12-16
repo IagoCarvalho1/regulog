@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -106,6 +105,7 @@ def _evaluate_dual(
         engines_run=["datalog", "audit-checklist"],
         engines_consistent=agree,
         proof_id=_proof_id(),
+        profile_defaults=list(profile.defaulted),
     )
 
 
@@ -183,7 +183,7 @@ def make_record(
             "kind": RECORD_KIND,
             "pack_id": pack_id,
             "text": text,
-            "client_profile": asdict(client_profile),
+            "client_profile": client_profile.supplied(),
             "stale_audit": stale_audit,
             "regulation_ids": regulation_ids,
             "retrieved_ids": result.regulations_retrieved or None,

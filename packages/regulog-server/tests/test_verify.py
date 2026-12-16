@@ -110,3 +110,25 @@ class TestVerdictShape:
         assert body["compliant"] is False
         assert body["verdict"] == "escalated"
         assert body["escalation_required"] is True
+
+
+SUITABILITY_RULE = {
+    "id": "COBS_9_2_1R",
+    "text": "Suitability: a firm must take reasonable steps to ensure that a personal "
+            "recommendation is suitable for the client, including their knowledge and "
+            "experience.",
+}
+
+
+def test_missing_knowledge_score_is_escalated_not_released(client):
+    """Issue #52: a defaulted profile field is reported and never releases."""
+    r = client.post("/v1/verify", json={
+        "scenario": "Buy £50,000 of Bitcoin",
+        "client_profile": {"is_retail": False},
+        "rules": [SUITABILITY_RULE],
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["verdict"] == "escalated"
+    assert "knowledge_score" in body["profile_defaults"]
+    assert any("knowledge_score" in reason for reason in body["escalation_reasons"])

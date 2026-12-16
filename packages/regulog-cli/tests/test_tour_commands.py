@@ -143,3 +143,21 @@ def test_ui_help_and_loopback_default(runner):
 
     assert _is_loopback("127.0.0.1") and _is_loopback("::1") and _is_loopback("localhost")
     assert not _is_loopback("0.0.0.0")
+
+
+def test_verify_escalates_when_knowledge_score_is_missing(runner, tmp_path):
+    """Issue #52: `regulog verify` with no knowledge_score does not release."""
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps([{
+        "id": "COBS_9_2_1R",
+        "text": "Suitability: a firm must take reasonable steps to ensure that a personal "
+                "recommendation is suitable for the client, including their knowledge "
+                "and experience.",
+    }]))
+    result = runner.invoke(app, [
+        "verify", "--json", "--client", '{"is_retail": false}',
+        "--scenario", "Buy £50,000 of Bitcoin", "--rules-file", str(rules)])
+    assert result.exit_code == 1
+    real = _json(result)
+    assert real["verdict"] == "escalated"
+    assert "knowledge_score" in real["profile_defaults"]
