@@ -177,3 +177,6 @@ documentation/site/
 regulog_regulations/
 regulog_regulation_index/
 .screenshots-build/
+
+# UI (Vue) build tooling
+ui/node_modules/

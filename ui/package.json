@@ -1,0 +1,24 @@
+{
+  "name": "regulog-ui",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "description": "Local web UI for regulog (served by regulog-server at /ui)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vite": "^6.4.6",
+    "vue-tsc": "^3.4.2"
+  }
+}

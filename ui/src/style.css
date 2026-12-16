@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #14324f;
+  --color-ink-900: #0d2338;
+  --color-gold: #b79b52;
+  --color-gold-600: #9c8340;
+  --color-paper: #fbfaf7;
+  --color-line: #e4e0d6;
+  /* Verdict colours, muted to sit with the palette. */
+  --color-released: #2f6b4f;
+  --color-blocked: #9a3b32;
+  --color-escalated: #9c8340;
+  --color-refused: #5b4a7a;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, "DejaVu Sans Mono", Consolas, monospace;
+}
+
+@layer base {
+  html { font-family: var(--font-sans); }
+  h1, h2, h3 { font-family: var(--font-serif); color: var(--color-ink); }
+}
+
+@layer components {
+  .card { @apply rounded-lg border border-line bg-white p-5 shadow-sm; }
+  .label { @apply text-xs font-semibold uppercase tracking-wider text-ink/60; }
+  .btn { @apply inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-medium text-paper hover:bg-ink-900 disabled:cursor-not-allowed disabled:opacity-40; }
+  .btn-ghost { @apply inline-flex items-center gap-2 rounded-md border border-ink/25 px-3 py-1.5 text-sm text-ink hover:border-ink hover:bg-ink/5 disabled:cursor-not-allowed disabled:opacity-40; }
+  .field { @apply w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink-900 focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/30; }
+  .mono { @apply font-mono text-[12.5px] leading-relaxed; }
+  .chip { @apply inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium; }
+}
