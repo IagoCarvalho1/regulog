@@ -6,10 +6,10 @@ Optional dependency: `pip install regulog-integrations[langgraph]`
 
 from typing import Dict, Any, List, Optional, TypedDict
 
-from regulog_core import ComplianceVerifier, ClientProfile
+from regulog_core import ComplianceVerifier
 from regulog_search import ZVectorSearchTool
 
-from regulog_integrations.base import result_payload
+from regulog_integrations.base import error_payload, verify_payload
 
 try:
     from langgraph.graph import StateGraph, END
@@ -47,12 +47,23 @@ class ComplianceGraphBuilder:
         builder = StateGraph(ComplianceState)
 
         async def regulation_search_node(state: ComplianceState) -> ComplianceState:
-            """Retrieve relevant regulations."""
-            results = await self.search_tool.search(
-                state["user_input"],
-                top_k=5,
-                domain="financial_services",
-            )
+            """Retrieve relevant regulations.
+
+            A search error is recorded, not raised: the verify node then fails
+            closed with an ``escalated`` verdict that names the error.
+            """
+            try:
+                results = await self.search_tool.search(
+                    state["user_input"],
+                    top_k=5,
+                    domain="financial_services",
+                )
+            except Exception as exc:
+                state["regulations"] = []
+                state["compliance_result"] = error_payload(
+                    f"regulation search failed: {type(exc).__name__}: {exc}"
+                )
+                return state
             state["regulations"] = [
                 {
                     "id": r.id,
@@ -63,24 +74,19 @@ class ComplianceGraphBuilder:
                 }
                 for r in results
             ]
+            state["compliance_result"] = {}
             return state
 
         async def compliance_verify_node(state: ComplianceState) -> ComplianceState:
-            """Run compliance verification."""
-            profile_data = state.get("client_profile", {})
-            profile = ClientProfile(
-                knowledge_score=profile_data.get("knowledge_score", 3),
-                liquid_assets=profile_data.get("liquid_assets", 0),
-                age=profile_data.get("age", 35),
-                risk_tolerance=profile_data.get("risk_tolerance", "medium"),
-                is_retail=profile_data.get("is_retail", True),
+            """Run compliance verification (never raises; fails closed)."""
+            if (state.get("compliance_result") or {}).get("escalation_reasons"):
+                return state  # the search node already failed closed
+            payload = await verify_payload(
+                self.verifier,
+                state["user_input"],
+                state.get("client_profile") or {},
+                state.get("regulations") or [],
             )
-            result = await self.verifier.verify(
-                scenario=state["user_input"],
-                client_profile=profile,
-                regulations=state.get("regulations"),
-            )
-            payload = result_payload(result)
             # The verifier was handed the retrieved regulations directly, so
             # record here which ones retrieval returned (issue #1).
             payload["regulations_retrieved"] = [r["id"] for r in state.get("regulations") or []]
@@ -100,7 +106,9 @@ class ComplianceGraphBuilder:
             else:
                 lines.append("I cannot recommend this investment.")
                 for v in result["violations"]:
-                    lines.append(f"  - {v['message']}")
+                    ids = v.get("regulation_ids") or result.get("regulations_cited") or []
+                    cite = f"[{', '.join(ids)}] " if ids else ""
+                    lines.append(f"  - {cite}{v['message']}")
             lines.append(f"Proof ID: {result['proof_id']}")
             state["response"] = "\n".join(lines)
             return state
@@ -128,6 +136,9 @@ def build_compliance_graph(
         result = await graph.ainvoke({
             "user_input": "I want to invest in Bitcoin",
             "client_profile": {"knowledge_score": 2, "is_retail": True},
+            "regulations": [],
+            "compliance_result": {},
+            "response": "",
         })
         print(result["response"])
     """
