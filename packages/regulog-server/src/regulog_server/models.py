@@ -64,9 +64,25 @@ class VerifyRequest(BaseModel):
     rules_pack: Optional[str] = Field(
         default=None,
         description=(
-            "Identifier of an installed rule pack (e.g. 'example/my-pack'). "
+            "Identifier of an installed rule pack (e.g. 'example/my-pack'), or a "
+            "backend pack such as 'carveout:uk-financial-promotion'. "
             "Either rules_pack or rules must be supplied; supplying both is allowed "
             "but the inline 'rules' list takes precedence."
+        ),
+    )
+    facts: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Structured facts for a fact-based backend pack (carveout:<pack-id>), flat "
+            "('comm.form': ...) or nested. The most reliable route: recorded as supplied. "
+            "null or a missing fact means unknown."
+        ),
+    )
+    require_approved: bool = Field(
+        default=True,
+        description=(
+            "carveout packs: count only approved rules (carveout's default; today's draft "
+            "packs then escalate). false shows what the draft rules say."
         ),
     )
     rules: Optional[List[RegulationModel]] = Field(
@@ -129,6 +145,14 @@ class VerifyResponse(BaseModel):
         default_factory=list,
         description="Client-profile fields that were not supplied and took a default.",
     )
+    carveout: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Present when a carveout pack decided: the carveout decision record and "
+            "decision_id, pack digest, facts (supplied, extracted, unknown) and the cited "
+            "provisions with their verbatim text."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +208,10 @@ class ReplayResponse(BaseModel):
     digests_match: bool
     verdict_matches: bool
     recomputed: VerifyResponse
+    decision_id_matches: Optional[bool] = Field(
+        default=None,
+        description="carveout-backed proofs: re-running carveout gave the same decision_id.",
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.jsonl
+# carveout corpus fixtures (verbatim provisions the bridge tests cite)
+!packages/regulog-carveout/tests/fixtures/corpus/**/*.jsonl
 
 
 # C extensions

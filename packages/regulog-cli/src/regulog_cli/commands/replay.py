@@ -72,6 +72,9 @@ def replay(
     if inputs.get("kind") == samples.RECORD_KIND:
         _replay_sample(record, json_output)
         return
+    if inputs.get("kind") == CARVEOUT_RECORD_KIND:
+        _replay_carveout(record, json_output)
+        return
 
     client_payload = inputs.get("client") or {}
     if isinstance(client_payload, dict):
@@ -137,6 +140,52 @@ def replay(
             print_rich(dt)
 
     if not matches:
+        raise typer.Exit(EXIT_NON_COMPLIANT)
+
+
+#: ``inputs.kind`` of a proof record written with a carveout pack (regulog-carveout).
+CARVEOUT_RECORD_KIND = "regulog.carveout/v1"
+
+
+def _replay_carveout(record: Dict[str, Any], json_output: bool) -> None:
+    """Re-run carveout on a stored record; it must reproduce the same decision_id."""
+    from regulog_cli.shared import EXIT_CAPABILITY_MISSING
+
+    try:
+        from regulog_carveout import CarveoutUnavailable, replay as carveout_replay
+    except ImportError:
+        exit_with(EXIT_CAPABILITY_MISSING,
+                  "[red]error[/red]: this proof was made with a carveout pack; install the "
+                  "carveout backend (`uv sync --all-packages --all-extras`)")
+    try:
+        report = carveout_replay(record)
+    except CarveoutUnavailable as exc:
+        exit_with(EXIT_CAPABILITY_MISSING, f"[red]error[/red]: {exc}")
+    except (KeyError, ValueError, TypeError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: cannot replay: {exc}")
+    payload = {
+        "proof_id": report["proof_id"],
+        "matches": report["reproduced"],
+        "decision_id_matches": report["decision_id_matches"],
+        "record_intact": report["record_intact"],
+        "digests_match": report["digests_match"],
+        "facts_match": report["facts_match"],
+        "original_verdict": report["stored"]["verdict"],
+        "replay_verdict": report["replayed"]["verdict"],
+        "original_decision_id": report["stored"]["decision_id"],
+        "replay_decision_id": report["replayed"]["decision_id"],
+        "differences": report["differences"],
+    }
+    if json_output:
+        print_json(payload)
+    else:
+        table = Table(title="regulog replay (carveout)", show_header=True, header_style="bold")
+        table.add_column("field")
+        table.add_column("value")
+        for k, v in payload.items():
+            table.add_row(k, str(v))
+        print_rich(table)
+    if not payload["matches"]:
         raise typer.Exit(EXIT_NON_COMPLIANT)
 
 

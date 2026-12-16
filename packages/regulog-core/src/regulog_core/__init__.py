@@ -44,6 +44,8 @@ from regulog_core.provenance import (
     read_proof,
 )
 from regulog_core._registry import (
+    RulePackUnavailable,
+    discover_rule_pack_backends,
     discover_rule_packs,
     get_rule_pack,
 )
@@ -74,5 +76,7 @@ __all__ = [
     "read_proof",
     # registry
     "discover_rule_packs",
+    "discover_rule_pack_backends",
     "get_rule_pack",
+    "RulePackUnavailable",
 ]

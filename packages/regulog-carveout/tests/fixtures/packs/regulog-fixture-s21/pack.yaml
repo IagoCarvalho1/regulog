@@ -1,0 +1,22 @@
+# A deliberately small carveout pack for regulog's bridge tests (issue #39). It cites two
+# verbatim provisions of FSMA 2000 s21, copied unchanged from carveout's corpus
+# (legislation.gov.uk, OGL-3.0), and encodes only the core restriction. It is NOT a usable
+# rule pack: every exemption is left out, so do not use it for anything but tests.
+pack: regulog-fixture-s21
+version: 0.0.1
+title: "Test fixture: FSMA 2000 s21(1)(a) restriction only"
+description: >
+  Fixture for regulog-carveout tests. Draft, no legal review, incomplete by design.
+jurisdictions: [GB]
+corpus:
+  - legislation-uk/ukpga-2000-8-section-21
+corpus_roots: [../../corpus]
+scope:
+  eq: [comm.subject_matter, sch1_paras_3_to_11]
+scope_cites: ["legislation-uk:ukpga/2000/8/section/21(1)(a)"]
+facts:
+  comm.subject_matter: {type: enum, values: [sch1_paras_3_to_11, other], doc: "What the communication relates to"}
+  comm.in_course_of_business: {type: bool, doc: "Communicated in the course of business"}
+  comm.is_invitation_or_inducement: {type: bool, doc: "An invitation or inducement to engage in investment activity"}
+  communicator.is_authorised: {type: bool, doc: "The communicator is an authorised person"}
+  exemption.claimed: {type: bool, doc: "An exemption this fixture does not encode is claimed"}

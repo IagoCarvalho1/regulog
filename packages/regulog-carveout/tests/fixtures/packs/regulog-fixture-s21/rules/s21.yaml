@@ -1,0 +1,17 @@
+- id: fixture.s21.restriction
+  title: Invitation or inducement communicated in the course of business by an unauthorised person
+  cites:
+    - "legislation-uk:ukpga/2000/8/section/21(1)"
+    - "legislation-uk:ukpga/2000/8/section/21(1)(a)"
+  status: draft
+  review: {by: null, at: null, notes: null}
+  applies: comm.in_course_of_business
+  violated:
+    all:
+      - comm.is_invitation_or_inducement
+      - {not: communicator.is_authorised}
+  exceptions:
+    - id: unencoded-exemption
+      status: marked
+      reason: The fixture does not encode any exemption; claiming one escalates.
+      when: exemption.claimed

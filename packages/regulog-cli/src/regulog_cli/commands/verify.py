@@ -5,7 +5,12 @@ Reads a client profile + scenario, resolves regulations from a rule-pack
 constructs a :class:`regulog_core.ComplianceVerifier`, runs ``verify()`` and
 emits the verdict either as a Rich table or as JSON.
 
-Exit-code policy: ``0`` compliant, ``1`` non-compliant, ``2`` invalid input.
+A backend pack (``--rules-pack carveout:<pack-id>``) brings its own verifier:
+it is built with ``--facts``, ``--require-approved/--no-require-approved``,
+``--certify`` and ``--llm-facts`` and used instead of ``ComplianceVerifier``.
+
+Exit-code policy: ``0`` compliant, ``1`` non-compliant, ``2`` invalid input,
+``3`` a selected backend is not installed.
 """
 
 from __future__ import annotations
@@ -54,12 +59,26 @@ def _coerce_client(value: Any) -> Any:
     raise ValueError("client profile must be a JSON object")
 
 
+def _load_pack(rules_pack: str) -> Any:
+    from regulog_core import get_rule_pack
+
+    return get_rule_pack(rules_pack)
+
+
+def _pack_regulations(rules_pack: str, pack: Any) -> List[Dict[str, Any]]:
+    if isinstance(pack, dict) and "regulations" in pack:
+        return list(pack["regulations"])
+    if hasattr(pack, "regulations"):
+        return list(pack.regulations)
+    raise ValueError(
+        f"rule pack {rules_pack!r} did not expose a 'regulations' attribute or key"
+    )
+
+
 def _resolve_regulations(
     rules_pack: Optional[str],
     rules_file: Optional[Path],
 ) -> List[Dict[str, Any]]:
-    from regulog_core import get_rule_pack
-
     if rules_pack and rules_file:
         raise ValueError("supply --rules-pack OR --rules-file, not both")
     if rules_file is not None:
@@ -72,14 +91,7 @@ def _resolve_regulations(
             return list(data)
         raise ValueError("rules file must be a JSON list or dict with 'regulations' key")
     if rules_pack:
-        pack = get_rule_pack(rules_pack)
-        if isinstance(pack, dict) and "regulations" in pack:
-            return list(pack["regulations"])
-        if hasattr(pack, "regulations"):
-            return list(pack.regulations)
-        raise ValueError(
-            f"rule pack {rules_pack!r} did not expose a 'regulations' attribute or key"
-        )
+        return _pack_regulations(rules_pack, _load_pack(rules_pack))
     return []
 
 
@@ -139,6 +151,28 @@ def verify(
         "--persist",
         help="Directory to write a proof record JSON via regulog_core.write_proof.",
     ),
+    facts: Optional[str] = typer.Option(
+        None,
+        "--facts",
+        help="Structured facts for a fact-based backend (carveout:<pack-id>): JSON literal, "
+             "@path or - for stdin. The most reliable route; recorded as supplied.",
+    ),
+    require_approved: bool = typer.Option(
+        True,
+        "--require-approved/--no-require-approved",
+        help="carveout packs: count only approved rules (default; today's draft packs then "
+             "escalate). --no-require-approved shows what the draft rules say.",
+    ),
+    certify: bool = typer.Option(
+        False, "--certify",
+        help="carveout packs: also check the decision in Lean 4 (needs Lean) and record the "
+             "certificate hash.",
+    ),
+    llm_facts: bool = typer.Option(
+        False, "--llm-facts",
+        help="carveout packs: also draft facts with an LLM (needs OPENAI_API_KEY); labelled "
+             "unverified in the record.",
+    ),
 ) -> None:
     """Run the verifier and exit with the policy code."""
     settings = ctx.obj.get("settings") if ctx.obj else None
@@ -147,8 +181,11 @@ def verify(
     try:
         client_payload = _load_json_arg(client)
         promotion_payload = _load_json_arg(promotion)
+        facts_payload = _load_json_arg(facts)
         client_profile = _coerce_client(client_payload)
-    except (json.JSONDecodeError, ValueError, OSError) as exc:
+        if facts_payload is not None and not isinstance(facts_payload, dict):
+            raise ValueError("--facts must be a JSON object")
+    except (json.JSONDecodeError, ValueError, TypeError, OSError) as exc:
         exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
 
     if sample or example:
@@ -168,41 +205,81 @@ def verify(
         else:
             scenario = ""
 
+    from regulog_core import RulePackUnavailable
+
+    pack: Any = None
     try:
-        regulations = _resolve_regulations(rules_pack, rules_file)
+        if rules_pack and not rules_file:
+            pack = _load_pack(rules_pack)
+            regulations = _pack_regulations(rules_pack, pack)
+        else:
+            regulations = _resolve_regulations(rules_pack, rules_file)
+    except RulePackUnavailable as exc:
+        from regulog_cli.shared import EXIT_CAPABILITY_MISSING
+
+        exit_with(EXIT_CAPABILITY_MISSING, f"[red]error[/red]: {exc}")
     except (ValueError, KeyError, json.JSONDecodeError, OSError) as exc:
         exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
 
     from regulog_core import ComplianceVerifier, make_proof_record, write_proof
 
-    verifier = ComplianceVerifier()
+    backend = pack if isinstance(pack, dict) and pack.get("verifier_factory") else None
+    if backend is None and (facts_payload is not None or certify or llm_facts
+                            or not require_approved):
+        exit_with(EXIT_INVALID_INPUT,
+                  "[red]error[/red]: --facts, --certify, --llm-facts and "
+                  "--no-require-approved need a fact-based rule pack such as "
+                  "--rules-pack carveout:<pack-id>")
+
+    verifier: Any
+    if backend is not None:
+        options: Dict[str, Any] = {"require_approved": require_approved, "certify": certify}
+        if llm_facts:
+            from regulog_carveout.extractors import default_extractors
+            from regulog_carveout.llm import LLMFactExtractor
+
+            pack_id = str(backend["id"]).split(":", 1)[-1]
+            options["extractors"] = default_extractors(pack_id) + [LLMFactExtractor()]
+        verifier = backend["verifier_factory"](**options)
+    else:
+        verifier = ComplianceVerifier()
 
     async def _run() -> Any:
+        kwargs: Dict[str, Any] = {}
+        if backend is not None and facts_payload is not None:
+            kwargs["facts"] = facts_payload
         return await verifier.verify(
             scenario=scenario or "",
             client_profile=client_profile,
             domain=domain,
             top_k=top_k,
-            regulations=regulations,
+            regulations=None if backend is not None else regulations,
+            **kwargs,
         )
 
     result = asyncio.run(_run())
     result_dict = _result_to_dict(result)
 
     if persist is not None:
-        record = make_proof_record(
-            inputs={
-                "client": client_payload,
-                "scenario": scenario,
-                "promotion": promotion_payload,
-                "regulations": regulations,
-                "domain": domain,
-            },
-            verdict=result_dict,
-            rule_pack_digests={"resolved": rules_pack or (str(rules_file) if rules_file else "")},
-            regulog_version="0.3.0",
-        )
-        write_proof(record, persist)
+        if backend is not None and backend.get("make_record"):
+            record = backend["make_record"](result)
+        else:
+            record = make_proof_record(
+                inputs={
+                    "client": client_payload,
+                    "scenario": scenario,
+                    "promotion": promotion_payload,
+                    "regulations": regulations,
+                    "domain": domain,
+                },
+                verdict=result_dict,
+                rule_pack_digests={
+                    "resolved": rules_pack or (str(rules_file) if rules_file else "")},
+                regulog_version="0.3.0",
+            )
+        path = write_proof(record, persist)
+        if not json_output:
+            print_rich(f"[dim]proof record -> {path}[/]")
 
     if json_output:
         print_json(result_dict)
@@ -310,6 +387,9 @@ def _render_result(result: Dict[str, Any]) -> None:
                 vt.add_row(str(i), "(opaque)", str(v), "")
         print_rich(vt)
 
+    if result.get("carveout"):
+        _render_carveout(result["carveout"])
+
     assessments = result.get("principle_assessments") or []
     if assessments:
         at = Table(title="principle assessments", show_header=True, header_style="bold yellow")
@@ -332,6 +412,47 @@ def _render_result(result: Dict[str, Any]) -> None:
                 clusters,
             )
         print_rich(at)
+
+
+def _render_carveout(block: Dict[str, Any]) -> None:
+    """The carveout evidence: decision id, facts and the verbatim provisions cited."""
+    from rich.panel import Panel
+
+    if block.get("error"):
+        print_rich(f"[yellow]carveout could not decide:[/] {block['error']}")
+        return
+    counts = (block.get("facts") or {}).get("counts") or {}
+    print_rich(
+        f"[bold]backed by carveout[/] {block.get('carveout_version')}: pack "
+        f"{block.get('pack')} v{block.get('pack_version')}, carveout verdict "
+        f"[bold]{block.get('verdict')}[/], require_approved="
+        f"{str(block.get('require_approved')).lower()}\n"
+        f"decision_id {block.get('decision_id')}\n"
+        f"pack_digest {block.get('pack_digest')}\n"
+        f"facts: {counts.get('supplied', 0)} supplied, {counts.get('extracted', 0)} extracted, "
+        f"{counts.get('conflicts', 0)} conflicting, {counts.get('unknown', 0)} unknown")
+    extracted = (block.get("facts") or {}).get("extracted") or {}
+    if extracted:
+        et = Table(title="facts extracted (route b)", show_header=True, header_style="bold")
+        et.add_column("fact")
+        et.add_column("value")
+        et.add_column("evidence")
+        for name, e in extracted.items():
+            et.add_row(name, json.dumps(e["value"]), f"{e['evidence']} [{e['extractor']}]")
+        print_rich(et)
+    shown = set()
+    for f in block.get("findings") or []:
+        for p in f.get("provisions") or []:
+            if not p.get("text") or p["provision_id"] in shown or len(shown) >= 3:
+                continue
+            shown.add(p["provision_id"])
+            print_rich(Panel(
+                f"{p['text']}\n[dim]sha256 {p.get('sha256')} "
+                f"({'verified' if p.get('sha256_verified') else 'NOT verified'}) · "
+                f"{p.get('source_url') or p.get('source')} · {p.get('licence')}[/]",
+                title=f"[bold]{p['provision_id']}[/] (verbatim, cited by {f['rule']})",
+                expand=False))
+    print_rich(f"[dim]{block.get('caveat')}[/]")
 
 
 __all__ = ["verify"]

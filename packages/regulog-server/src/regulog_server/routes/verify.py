@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request, status
 
@@ -61,34 +61,63 @@ def _to_client_profile(model: ClientProfileModel) -> ClientProfile:
 def _resolve_regulations(
     body: VerifyRequest, rule_packs: Dict[str, Any]
 ) -> List[Dict[str, Any]]:
-    """Return the regulation list to evaluate against.
+    """Return the regulation list to evaluate against (see :func:`_resolve_pack`)."""
+    return _resolve_pack(body, rule_packs)[0]
 
-    Inline ``rules`` always wins. If only ``rules_pack`` is given, look the
-    pack up via the entry-point registry already discovered at boot. Missing
-    pack -> 503 (the server is not configured for it).
+
+def _load_pack(name: str, rule_packs: Dict[str, Any]) -> Any:
+    """Materialise an installed pack, or a backend pack (``carveout:<pack-id>``).
+
+    Not installed -> 503 (the server is not configured for it), with an install
+    hint for a known backend.
     """
-    if body.rules:
-        return [reg.model_dump() for reg in body.rules]
+    from regulog_core import RulePackUnavailable
+    from regulog_core._registry import get_backend_rule_pack
 
-    if body.rules_pack:
-        if body.rules_pack not in rule_packs:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    f"rule pack {body.rules_pack!r} is not installed; "
-                    f"available: {sorted(rule_packs) or '(none)'}"
-                ),
-            )
+    if name in rule_packs:
         try:
-            pack = rule_packs[body.rules_pack]()  # invoke factory lazily
+            return rule_packs[name]()  # invoke factory lazily
         except Exception as exc:  # pragma: no cover - factory user code
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"failed to load rule pack {body.rules_pack!r}: {exc}",
+                detail=f"failed to load rule pack {name!r}: {exc}",
             ) from exc
-        return _extract_regulations_from_pack(pack)
+    try:
+        pack = get_backend_rule_pack(name)
+    except RulePackUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail=str(exc)) from None
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail=str(exc.args[0] if exc.args else exc)) from None
+    if pack is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"rule pack {name!r} is not installed; "
+                f"available: {sorted(rule_packs) or '(none)'}"
+            ),
+        )
+    return pack
 
-    return []
+
+def _resolve_pack(
+    body: VerifyRequest, rule_packs: Dict[str, Any]
+) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """Return ``(regulations, backend pack or None)``.
+
+    Inline ``rules`` always wins. If only ``rules_pack`` is given, look the
+    pack up via the entry-point registry already discovered at boot, or via a
+    backend (``carveout:<pack-id>``). A backend pack (one with a
+    ``verifier_factory``) brings its own verifier.
+    """
+    if body.rules:
+        return [reg.model_dump() for reg in body.rules], None
+    if body.rules_pack:
+        pack = _load_pack(body.rules_pack, rule_packs)
+        backend = pack if isinstance(pack, dict) and pack.get("verifier_factory") else None
+        return _extract_regulations_from_pack(pack), backend
+    return [], None
 
 
 def _extract_regulations_from_pack(pack: Any) -> List[Dict[str, Any]]:
@@ -132,6 +161,7 @@ def _result_to_response(result: Any, *, fallback_proof_id: str) -> VerifyRespons
         engines_consistent=result.engines_consistent,
         verification_time_ms=int(result.verification_time_ms or 0),
         profile_defaults=list(getattr(result, "profile_defaults", None) or []),
+        carveout=getattr(result, "carveout", None) or None,
     )
 
 
@@ -167,7 +197,13 @@ async def _verify_one(
     proof_store: Any,
     settings: ServerSettings,
 ) -> Tuple[VerifyResponse, Dict[str, Any] | None]:
-    regulations = _resolve_regulations(body, rule_packs)
+    regulations, backend = _resolve_pack(body, rule_packs)
+    if backend is None and (body.facts is not None or not body.require_approved):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="'facts' and 'require_approved' need a fact-based rule pack such as "
+                   "'carveout:<pack-id>'",
+        )
     profile = _to_client_profile(body.client_profile)
 
     start = time.perf_counter()
@@ -175,13 +211,23 @@ async def _verify_one(
         f"REGULOG-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-pending"
     )
     try:
-        result = await verifier.verify(
-            scenario=body.scenario,
-            client_profile=profile,
-            domain=body.domain,
-            top_k=body.top_k,
-            regulations=regulations,
-        )
+        if backend is not None:
+            kernel = backend["verifier_factory"](require_approved=body.require_approved)
+            result = await kernel.verify(
+                scenario=body.scenario,
+                client_profile=profile,
+                domain=body.domain,
+                top_k=body.top_k,
+                facts=body.facts,
+            )
+        else:
+            result = await verifier.verify(
+                scenario=body.scenario,
+                client_profile=profile,
+                domain=body.domain,
+                top_k=body.top_k,
+                regulations=regulations,
+            )
     except Exception:
         VERIFY_REQUESTS.labels(outcome="error").inc()
         raise
@@ -197,9 +243,13 @@ async def _verify_one(
     persist = body.persist if body.persist is not None else settings.persist_proofs
     record: Dict[str, Any] | None = None
     if persist:
-        record = _build_proof_record(
-            body=body, regulations=regulations, response=response,
-        )
+        if backend is not None and backend.get("make_record"):
+            record = backend["make_record"](result)
+            record["inputs"]["rules_pack"] = body.rules_pack
+        else:
+            record = _build_proof_record(
+                body=body, regulations=regulations, response=response,
+            )
         try:
             await proof_store.put(record)
             PROOF_STORE_OPS.labels(op="put", outcome="success").inc()
@@ -257,6 +307,8 @@ async def verify_batch(
 __all__ = [
     "router",
     "_resolve_regulations",
+    "_resolve_pack",
+    "_load_pack",
     "_to_client_profile",
     "_result_to_response",
     "_extract_regulations_from_pack",

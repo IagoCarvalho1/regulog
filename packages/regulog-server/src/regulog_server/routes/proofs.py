@@ -139,6 +139,9 @@ async def replay_proof(proof_id: str, request: Request) -> ReplayResponse:
             detail=f"proof {proof_id!r} not found",
         )
 
+    if (record.get("inputs") or {}).get("kind") == "regulog.carveout/v1":
+        return await _replay_carveout(record)
+
     persisted_verdict = record.get("verdict") or {}
     persisted_digests = record.get("rule_pack_digests") or {}
     try:
@@ -172,6 +175,36 @@ async def replay_proof(proof_id: str, request: Request) -> ReplayResponse:
         digests_match=digests_match,
         verdict_matches=verdict_matches,
         recomputed=response,
+    )
+
+
+async def _replay_carveout(record: Dict[str, Any]) -> ReplayResponse:
+    """Re-run carveout on a carveout-backed proof; it must give the same decision_id."""
+    import asyncio
+
+    from regulog_server.routes.verify import _result_to_response
+
+    try:
+        from regulog_carveout import CarveoutUnavailable, replay
+    except ImportError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="this proof was made with a carveout pack; install the "
+                                   "carveout backend (regulog[carveout])") from None
+    try:
+        report = await asyncio.to_thread(replay, record)
+    except CarveoutUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from None
+    except (KeyError, ValueError, TypeError) as exc:
+        PROOF_STORE_OPS.labels(op="replay", outcome="error").inc()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=f"cannot replay: {exc}") from None
+    PROOF_STORE_OPS.labels(op="replay", outcome="success").inc()
+    return ReplayResponse(
+        digests_match=report["digests_match"],
+        verdict_matches=report["reproduced"],
+        decision_id_matches=report["decision_id_matches"],
+        recomputed=_result_to_response(report["result"],
+                                       fallback_proof_id=str(record.get("proof_id"))),
     )
 
 

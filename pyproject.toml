@@ -15,6 +15,7 @@
 #   regulog-integrations    (regulog_integrations) framework adapters (LangChain / LangGraph / CrewAI / AutoGen / Claude SDK)
 #   regulog-cli             (regulog_cli)          unified Typer CLI (console script: `regulog`)
 #   regulog-server          (regulog_server)       FastAPI request-path service (console script: `regulog-server`)
+#   regulog-carveout        (regulog_carveout)     carveout rule packs as a backend (`regulog[carveout]`)
 #   regulog                 (regulog)              meta-package — installs every member
 #
 # Domain rule packs are separate distributions discovered through the
@@ -32,7 +33,11 @@ regulog-pipeline     = { workspace = true }
 regulog-integrations = { workspace = true }
 regulog-cli          = { workspace = true }
 regulog-server       = { workspace = true }
+regulog-carveout     = { workspace = true }
 regulog              = { workspace = true }
+# carveout is not on PyPI yet; regulog-carveout pins it to GitHub in its own
+# [tool.uv.sources]. Until carveout is public, CI installs everything else with
+# `uv sync ... --no-install-package carveout` (see .github/workflows/ci.yml).
 
 # ---------------------------------------------------------------------------
 # Repo-wide tooling defaults — each package can override in its own pyproject.

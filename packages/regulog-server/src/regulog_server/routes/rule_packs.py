@@ -18,7 +18,7 @@ from regulog_server.models import (
     RulePackSummary,
     RulePacksList,
 )
-from regulog_server.routes.verify import _extract_regulations_from_pack
+from regulog_server.routes.verify import _extract_regulations_from_pack, _load_pack
 
 
 router = APIRouter(tags=["rule-packs"])
@@ -37,6 +37,7 @@ def _summarise(pack_id: str, factory: Any) -> RulePackSummary:
 _JSON_SAFE_METADATA_KEYS = (
     "id", "version", "title", "description", "jurisdictions",
     "jurisdiction", "authority", "issuer", "rules_count", "digests",
+    "backend", "caveat", "facts",
 )
 
 
@@ -78,9 +79,28 @@ def _detailed_summary(pack_id: str, pack: Any) -> RulePackDetail:
 )
 async def list_rule_packs(request: Request) -> RulePacksList:
     rule_packs: Dict[str, Any] = request.app.state.rule_packs
-    return RulePacksList(
-        packs=[_summarise(pid, factory) for pid, factory in sorted(rule_packs.items())],
-    )
+    packs = [_summarise(pid, factory) for pid, factory in sorted(rule_packs.items())]
+    packs += [RulePackSummary(id=pid) for pid in _backend_pack_ids()]
+    return RulePacksList(packs=packs)
+
+
+def _backend_pack_ids() -> List[str]:
+    """Packs a backend can serve (``carveout:<id>``), if the backend lists them."""
+    from regulog_core import discover_rule_pack_backends
+
+    out: List[str] = []
+    try:
+        backends = discover_rule_pack_backends()
+    except Exception:  # pragma: no cover - a broken backend must not break the list
+        return out
+    for factory in backends.values():
+        lister = getattr(factory, "list_pack_ids", None)
+        if callable(lister):
+            try:
+                out.extend(lister())
+            except Exception:  # pragma: no cover
+                continue
+    return sorted(out)
 
 
 @router.get(
@@ -91,6 +111,10 @@ async def list_rule_packs(request: Request) -> RulePacksList:
 async def get_rule_pack(pack_id: str, request: Request) -> RulePackDetail:
     rule_packs: Dict[str, Any] = request.app.state.rule_packs
     if pack_id not in rule_packs:
+        from regulog_core._registry import split_pack_ref
+
+        if split_pack_ref(pack_id)[0] is not None:
+            return _detailed_summary(pack_id, _load_pack(pack_id, rule_packs))
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
