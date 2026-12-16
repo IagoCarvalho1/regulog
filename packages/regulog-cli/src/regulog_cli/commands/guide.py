@@ -20,7 +20,9 @@ GUIDE_SCHEMA = "regulog.guide/v1"
 COMMANDS = [
     ("regulog demo [--json]",
      "Offline tour, no API keys: a blocked and a released promotion, a proof replay, "
-     "a LangGraph agent's tool call blocked, a fail-closed escalation, engines disagreeing."),
+     "a LangGraph agent's tool call blocked, the same kind of call checked against statute "
+     "text by a carveout pack (when regulog-carveout is installed), a fail-closed "
+     "escalation, engines disagreeing."),
     ("regulog verify --sample PACK --scenario TEXT [--client JSON] [--json]",
      "Check TEXT (a draft promotion, recommendation or agent action) against a "
      "bundled sample pack: crypto-promotions | suitability | fca-conduct."),
@@ -29,6 +31,10 @@ COMMANDS = [
     ("regulog verify --rules-file FILE.json --scenario TEXT --client JSON [--json]",
      "Check against your own regulations ([{id, text}, ...]) with the built-in "
      "keyword verifier. No rules at all is never compliant."),
+    ("regulog verify --rules-pack carveout:PACK --scenario TEXT --client JSON "
+     "[--facts JSON] [--no-require-approved] [--certify] [--json]",
+     "Check against a carveout rule pack (needs regulog[carveout], Python 3.10+): verbatim "
+     "statute text, a reproducible decision_id. Packs are drafts with no legal review."),
     ("regulog verify ... --persist DIR", "Also write a replayable proof record to DIR."),
     ("regulog replay PROOF.json [--json]", "Re-run a proof record; exit 1 if it does not reproduce."),
     ("regulog samples [PACK] [--json]", "List sample packs and scenarios, or one pack's rules and Datalog."),
@@ -50,6 +56,11 @@ INPUTS = {
     ),
     "--rules-file": "JSON list of {id, text, ...} or {\"regulations\": [...]}",
     "--sample": "crypto-promotions | suitability | fca-conduct (illustrative paraphrases)",
+    "--rules-pack": "an installed pack id, or carveout:<pack-id> (e.g. "
+                    "carveout:uk-financial-promotion; list them: GET /v1/rule-packs)",
+    "--facts": "carveout packs: JSON object of the pack's facts ({\"fact.id\": value}), a "
+               "literal, @file.json or -. Facts you do not give stay unknown (nothing is "
+               "defaulted); an unknown fact the decision needs escalates it",
 }
 
 EXIT_CODES = {
@@ -116,6 +127,11 @@ NOTES = [
     "Python: from regulog_core import ComplianceVerifier, ClientProfile; "
     "await ComplianceVerifier().verify(scenario=..., client_profile=ClientProfile(...), "
     "regulations=[...]). Adapters: regulog_integrations.{langchain,langgraph,crewai,autogen,claude_sdk}.",
+    "carveout packs (--rules-pack carveout:<id>): the verdict also has a carveout object "
+    "(decision_id, pack_digest, facts supplied/extracted/unknown, findings with verbatim "
+    "provisions). carveout's default counts only approved rules, so today's draft packs "
+    "escalate; --no-require-approved shows what the draft rules say. not_applicable is "
+    "escalated, never released. regulog replay re-runs carveout and checks the decision_id.",
     "HTTP: POST /v1/verify {scenario, client_profile, rules | rules_pack} returns the same "
     "verdict fields; a request with no rules is a 422.",
 ]

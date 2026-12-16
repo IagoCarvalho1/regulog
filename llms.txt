@@ -13,6 +13,7 @@ Try it offline with no API keys: `uv sync --all-packages --all-extras`, then `uv
 - [CLI reference](documentation/docs/reference/cli-commands.md)
 - [Server README](packages/regulog-server/README.md): HTTP API, settings, auth and the mtls trust model
 - [Integrations](documentation/docs/integrations/index.md): LangChain, LangGraph, CrewAI, AutoGen, Claude Agent SDK
+- [carveout rule packs](documentation/docs/carveout.md): `--rules-pack carveout:<pack-id>`; carveout is the rulebook (verbatim statute text, draft packs with no legal review), regulog is the guard that consults it from inside an agent. Supplied, extracted and unknown facts; `decision_id` replay
 
 ## Code
 
@@ -21,9 +22,10 @@ Try it offline with no API keys: `uv sync --all-packages --all-extras`, then `uv
 - [Sample packs and tour](packages/regulog-core/src/regulog_core/samples/): packs, scenarios, evaluate, replay
 - [CLI](packages/regulog-cli/src/regulog_cli/): `regulog` commands
 - [Server](packages/regulog-server/src/regulog_server/): FastAPI app and routes
+- [carveout backend](packages/regulog-carveout/src/regulog_carveout/): `CarveoutVerifier`, fact extractors, verdict mapping, replay
 
 ## Optional
 
-- [Examples](examples/finance/): `promotion_gate.py`, `langgraph_adviser.py`
+- [Examples](examples/finance/): `promotion_gate.py`, `langgraph_adviser.py`, `carveout_langgraph_promotion.py`
 - [CHANGELOG](CHANGELOG.md)
 - [CONTRIBUTING](CONTRIBUTING.md)

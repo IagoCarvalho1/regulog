@@ -41,6 +41,32 @@ Sample packs: `crypto-promotions` (COBS 4.12A paraphrases, two engines),
 `suitability` (COBS 9.2/10.2 paraphrases, two engines), `fca-conduct` (ten short
 paraphrases, built-in verifier).
 
+### carveout rule packs (verbatim statute text)
+
+carveout is the rulebook; regulog is the guard that consults it from inside an agent.
+With `regulog-carveout` installed (Python 3.10+, part of `--all-extras`),
+`--rules-pack carveout:<pack-id>` checks against a carveout pack instead of Datalog
+paraphrases, and the verdict quotes the provisions verbatim with a reproducible
+`decision_id`. carveout packs are drafts with no legal review.
+
+```bash
+uv run regulog verify --rules-pack carveout:uk-financial-promotion \
+  --scenario "Buy Bitcoin with Acme Wealth and get a £50 bonus" \
+  --client '{"is_retail": true}' --facts @deployment-facts.json --json
+```
+
+- carveout decides on facts. Give them with `--facts` (server: `"facts"`); a deterministic
+  extractor adds a few from the text for `uk-financial-promotion` and
+  `uk-crypto-promotions`; nothing is defaulted, and the verdict's `carveout.facts` shows
+  which facts were supplied, extracted (by what) and unknown.
+- `violation` is `blocked`; `escalate` and `not_applicable` are `escalated`, never
+  `released`. carveout's default counts only approved rules, so today's draft packs
+  escalate; `--no-require-approved` shows what the draft rules say.
+- `regulog replay` re-runs carveout and checks the `decision_id`. `--certify` also checks
+  the decision in Lean 4 when Lean is installed.
+- Python: `ComplianceGate(verifier=CarveoutVerifier("uk-financial-promotion"), ...)` in
+  any adapter. Details: `documentation/docs/carveout.md`.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -145,6 +171,7 @@ support status of each framework.
 | `packages/regulog-cli/` | The `regulog` command (Typer); `commands/demo.py`, `guide.py`, `ui.py`, `verify.py` |
 | `packages/regulog-server/` | FastAPI app; `routes/samples.py` is the UI's API; `ui/static/` holds the built UI |
 | `packages/regulog-integrations/` | Framework adapters |
+| `packages/regulog-carveout/` | carveout rule packs as a backend (`carveout:<pack-id>`), fact extractors, decision mapping, replay; needs Python 3.10+ |
 | `packages/regulog-search`, `-runtime`, `-llm`, `-pipeline` | Retrieval, dual-engine runtime, LLM adapters, PDF-to-rules pipeline |
 | `ui/` | Vue 3 + TypeScript + Tailwind sources for the web UI |
 | `regulog-core/` | Prototype Rust crate (not used by the Python packages) |

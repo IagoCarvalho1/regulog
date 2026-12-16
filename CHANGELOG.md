@@ -82,6 +82,33 @@ has been published to PyPI or crates.io yet.
   `regulog ui` adapter snippets were rewritten against the real APIs and are run by
   tests. See `packages/regulog-integrations/CHANGELOG.md`.
 
+### Added (carveout rule packs as a backend)
+- **carveout is the rulebook; regulog is the guard that consults it from inside an agent**
+  ([#39](https://github.com/esploro-group/regulog/issues/39)). The new
+  `regulog-carveout` package (extra `regulog[carveout]`, Python 3.10+) lets
+  `--rules-pack carveout:<pack-id>`, the server's `rules_pack: "carveout:<pack-id>"` and
+  `CarveoutVerifier` in any adapter check an agent's action against a carveout pack.
+  Verdicts quote the cited provisions verbatim with their SHA-256 and carry carveout's
+  `decision_id`, `pack_digest` and facts; `regulog replay` re-runs carveout and checks
+  the `decision_id`; `--certify` records a Lean 4 certificate when Lean is installed.
+  carveout packs are drafts with no legal review, and both caveats stay visible.
+- Facts come from three routes, all recorded as supplied, extracted (by what) or
+  unknown: structured facts (`--facts`, `"facts"`, `verify(..., facts=...)`), a
+  deterministic extractor for `uk-financial-promotion` and `uk-crypto-promotions`, and an
+  optional LLM extractor (`--llm-facts`, labelled unverified). Nothing is defaulted;
+  conflicting values become unknown.
+- `violation` maps to `blocked`; `escalate` and `not_applicable` map to `escalated` (the
+  latter with "pack does not apply; not evidence of compliance"); none is ever released.
+- Rule-pack backends: `regulog_core` looks up `<scheme>:<id>` pack references through the
+  `regulog.rule_pack_backends` entry-point group, and exits 3 with an install hint when the
+  backend is missing. `GET /v1/rule-packs` lists backend packs.
+- The launch scenario (an AI adviser's Bitcoin promotion with a £50 bonus, to a UK retail
+  client, blocked under FSMA 2000 s21(1)) is step 5 of `regulog demo`, a "backed by
+  carveout" scenario in `regulog ui` (`POST /v1/samples/carveout-run`), and
+  `examples/finance/carveout_langgraph_promotion.py`.
+- The lock now resolves `mcp` 2.x (carveout needs it) and `claude-agent-sdk` 0.2.x, which
+  works with it.
+
 ### Added (verdict shape)
 - `ComplianceResult` gains `verdict` (`released` | `blocked` | `escalated` |
   `refused`), `escalation_reasons`, `derivation_steps`, `audit_trail` and
