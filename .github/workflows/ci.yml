@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # `uv run` would otherwise re-sync the full workspace, including carveout
+  # (a private git source until launch), undoing `--no-install-package carveout`.
+  UV_NO_SYNC: "1"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

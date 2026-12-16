@@ -4,11 +4,16 @@ Each file's ```python blocks run in order in one namespace, from the repo
 root, so a later block can use names from an earlier one. Top-level
 ``await`` is allowed. A block directly after ``<!-- doctest: live-llm -->``
 calls a live model: it is compiled and its imports are run (a model provider's
-package may be missing), but the block itself is not. A file is skipped when a framework it needs is not installed.
+package may be missing), but the block itself is not. A block directly after
+``<!-- doctest: carveout -->`` uses the carveout backend: it is always compiled,
+and run only when carveout and regulog-carveout are installed (the CI
+``carveout`` job installs both). A file is skipped when a framework it needs is
+not installed.
 """
 
 import ast
 import asyncio
+import importlib.util
 import re
 from pathlib import Path
 
@@ -74,6 +79,11 @@ def test_doc_snippets_run(doc, monkeypatch, capsys):
             compile(src, name, "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
             _check_imports(src, dict(ns), name)
             continue
+        if mark == "carveout":
+            compile(src, name, "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+            if not all(importlib.util.find_spec(m) for m in ("carveout", "regulog_carveout")):
+                continue
+            mark = None
         assert mark is None, f"{name}: unknown doctest marker {mark!r}"
         try:
             _run(src, ns, name)

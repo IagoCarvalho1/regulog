@@ -46,6 +46,7 @@ open-source finance tools.
 
 Use them together: carveout decides, regulog wires the decision into the agent.
 
+<!-- doctest: carveout -->
 ```python
 from regulog_carveout import CarveoutVerifier                  # carveout: the rulebook
 from regulog_integrations.base import ComplianceGate           # regulog: the guard
