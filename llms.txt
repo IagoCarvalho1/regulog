@@ -1,0 +1,29 @@
+# regulog
+
+> regulog is the agent integration layer for regulated-finance compliance. An AI agent's proposed action (a promotion, a recommendation, an order) is checked against Datalog rules before it happens and is released, blocked with the rules that fired, escalated when regulog cannot vouch for it, or refused when two engines disagree. Each verdict carries a derivation, an audit trail and a replayable proof record. Sample rules are illustrative paraphrases, not legal advice. Experimental (v0.3), Python 3.9+, run from a source checkout with uv.
+
+Try it offline with no API keys: `uv sync --all-packages --all-extras`, then `uv run regulog demo`. For agents: `uv run regulog guide --json` prints the commands, the verdict JSON shape (`regulog.verdict/v1`) and the exit codes (0 released, 1 not released, 2 invalid input, 3 component missing). Act only when `verdict` is `released`.
+
+## Docs
+
+- [AGENTS.md](AGENTS.md): using the CLI, server and adapters from a coding agent; contributing
+- [README](README.md): what regulog does, quickstart, web UI, status and known limits
+- [Coding agents reference](documentation/docs/reference/coding-agents.md): verdict JSON, exit codes, fail-closed rules
+- [Demo and web UI](documentation/docs/getting-started/try-it.md): `regulog demo` and `regulog ui`
+- [CLI reference](documentation/docs/reference/cli-commands.md)
+- [Server README](packages/regulog-server/README.md): HTTP API, settings, auth and the mtls trust model
+- [Integrations](documentation/docs/integrations/index.md): LangChain, LangGraph, CrewAI, AutoGen, Claude Agent SDK
+
+## Code
+
+- [Verifier](packages/regulog-core/src/regulog_core/verifier.py): `ComplianceVerifier`, fail-closed coverage checks
+- [Verdict type](packages/regulog-core/src/regulog_core/profile.py): `ComplianceResult.to_dict()`
+- [Sample packs and tour](packages/regulog-core/src/regulog_core/samples/): packs, scenarios, evaluate, replay
+- [CLI](packages/regulog-cli/src/regulog_cli/): `regulog` commands
+- [Server](packages/regulog-server/src/regulog_server/): FastAPI app and routes
+
+## Optional
+
+- [Examples](examples/finance/): `promotion_gate.py`, `langgraph_adviser.py`
+- [CHANGELOG](CHANGELOG.md)
+- [CONTRIBUTING](CONTRIBUTING.md)

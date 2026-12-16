@@ -1,400 +1,115 @@
-# CLI Commands Reference
+# CLI commands
 
-Complete reference for regulog command-line tools.
+The `regulog` command ships in `regulog-cli`. Run `regulog` with no arguments for an overview,
+`regulog COMMAND --help` for a command's options, and `regulog guide` for a one-screen summary
+written for coding agents.
 
----
-
-## Overview
-
-regulog provides three main CLI commands:
-
-| Command | Description |
-|---------|-------------|
-| `regulog-process` | Process regulatory documents |
-| `regulog-verify` | Verify compliance |
-| `regulog-quality` | Evaluate rule set quality |
-
----
-
-## regulog-process
-
-Process regulatory PDF documents into regulog Rule Format (SRF).
-
-### Usage
+From a checkout (nothing is on PyPI yet):
 
 ```bash
-regulog-process <pdf_path> [options]
+uv sync --all-packages --all-extras
+uv run regulog --help
 ```
 
-### Arguments
-
-| Argument | Required | Description |
-|----------|----------|-------------|
-| `pdf_path` | Yes | Path to the regulatory PDF document |
-
-### Options
-
-| Option | Short | Default | Description |
-|--------|-------|---------|-------------|
-| `--output` | `-o` | Auto | Output path for SRF file |
-| `--vertical` | `-v` | financial_services | Regulatory vertical |
-| `--json` | | False | Output result as JSON |
-
-### Examples
-
-**Basic usage:**
-```bash
-regulog-process regulations/fca_cobs.pdf
-```
-
-**With custom output:**
-```bash
-regulog-process regulations/fca_cobs.pdf -o ./rules/fca_cobs.srf
-```
-
-**Explicit vertical:**
-```bash
-regulog-process regulations/mica.pdf -v financial_services
-```
-
-**JSON output:**
-```bash
-regulog-process regulations/fca_cobs.pdf --json
-```
-
-### Output
-
-**Standard output:**
-```
-Document processed successfully!
-  Output: ./rules/fca_cobs.srf
-  Rules: 127
-  Time: 12450ms
-  Quality: 85% (PASS)
-```
-
-**JSON output:**
-```json
-{
-  "srf_file_path": "./rules/fca_cobs.srf",
-  "rules_processed": 127,
-  "processing_time_ms": 12450,
-  "file_size_bytes": 524288,
-  "quality_score": 0.85,
-  "quality_passed": true
-}
-```
-
-### Exit Codes
-
-| Code | Description |
-|------|-------------|
-| 0 | Success |
-| 1 | Error (file not found, processing failed) |
-
----
-
-## regulog-verify
-
-Verify compliance using regulog dual-engine verification.
-
-### Usage
-
-```bash
-regulog-verify <rule_set> --entity <entity_data> [options]
-```
-
-### Arguments
-
-| Argument | Required | Description |
-|----------|----------|-------------|
-| `rule_set` | Yes | Path to SRF rule set file |
-
-### Options
-
-| Option | Short | Required | Description |
-|--------|-------|----------|-------------|
-| `--entity` | `-e` | Yes | Entity data as JSON string or file path |
-| `--context` | `-c` | No | Verification context as JSON |
-| `--json` | | No | Output result as JSON |
-
-### Entity Data
-
-Entity data can be provided as:
-
-**JSON string:**
-```bash
-regulog-verify rules/fca.srf -e '{"client_type": "retail", "product": "crypto"}'
-```
-
-**JSON file:**
-```bash
-regulog-verify rules/fca.srf -e client_data.json
-```
-
-**Example entity file (client_data.json):**
-```json
-{
-  "client_id": "CLIENT_001",
-  "client_type": "retail",
-  "knowledge_score": 2,
-  "product": "cryptocurrency",
-  "amount": 50000
-}
-```
-
-### Examples
-
-**Basic verification:**
-```bash
-regulog-verify rules/fca.srf -e '{"client_type": "retail", "product": "bonds"}'
-```
-
-**With context:**
-```bash
-regulog-verify rules/fca.srf \
-  -e client.json \
-  -c '{"jurisdiction": "UK", "version": "2024.1"}'
-```
-
-**JSON output:**
-```bash
-regulog-verify rules/fca.srf -e client.json --json
-```
-
-### Output
-
-**Standard output (compliant):**
-```
-Verification Result: COMPLIANT
-  ID: REGULOG_20251110_115047_82eb28ff
-  Time: 5ms
-```
-
-**Standard output (non-compliant):**
-```
-Verification Result: NON-COMPLIANT
-  ID: REGULOG_20251110_115047_82eb28ff
-  Time: 5ms
-  Violations: 2
-    - COBS_10_2_1R: Insufficient knowledge score
-    - COBS_10_3_2R: Investment amount exceeds limit
-```
-
-**JSON output:**
-```json
-{
-  "verification_id": "REGULOG_20251110_115047_82eb28ff",
-  "compliance_status": false,
-  "violations": [
-    {
-      "rule_id": "COBS_10_2_1R",
-      "reason": "Insufficient knowledge score"
-    }
-  ],
-  "formal_analysis": {...},
-  "business_audit": {...},
-  "verification_time_ms": 5
-}
-```
-
-### Exit Codes
-
-| Code | Description |
-|------|-------------|
-| 0 | Success (verification completed, regardless of result) |
-| 1 | Error (file not found, invalid JSON, verification failed) |
-
----
-
-## regulog-quality
-
-Evaluate the quality of a regulog rule set.
-
-### Usage
-
-```bash
-regulog-quality <rule_set> [options]
-```
-
-### Arguments
-
-| Argument | Required | Description |
-|----------|----------|-------------|
-| `rule_set` | Yes | Path to SRF rule set file |
-
-### Options
+## Global options
 
 | Option | Description |
-|--------|-------------|
-| `--json` | Output result as JSON |
-| `--verbose` | Show detailed quality metrics |
+| --- | --- |
+| `--json` | Emit JSON on every subcommand that supports it. Logs go to stderr. |
+| `--config PATH` | A TOML config file overriding `./regulog.toml` and `~/.regulog/config.toml`. |
+| `--log-level`, `--log-format` | `DEBUG`/`INFO`/`WARNING`/`ERROR`; `text` or `json`. |
+| `-q`, `--quiet` / `--verbose` | Lower the log level to WARNING / raise it to DEBUG. |
 
-### Examples
+Every data command also accepts `--json` after the command name.
 
-**Basic quality check:**
-```bash
-regulog-quality rules/fca.srf
-```
+## Exit codes
 
-**Verbose output:**
-```bash
-regulog-quality rules/fca.srf --verbose
-```
+| Code | Meaning |
+| --- | --- |
+| `0` | Released (compliant), or the command succeeded. |
+| `1` | Not released: the verdict is `blocked`, `escalated` or `refused`; or a replay did not reproduce. |
+| `2` | Invalid input or arguments. |
+| `3` | An optional component is missing; an install hint is printed to stderr. |
 
-**JSON output:**
-```bash
-regulog-quality rules/fca.srf --json
-```
+## Try it
 
-### Output
+| Command | What it does |
+| --- | --- |
+| `regulog demo [--json] [--proof-dir DIR]` | Offline tour, no API keys: a blocked and a released promotion with derivations and audit trails, a proof replay, a LangGraph agent's tool call blocked, a fail-closed escalation, two engines disagreeing. |
+| `regulog guide [--json]` | Commands, inputs, the verdict JSON shape and exit codes, for coding agents. |
+| `regulog samples [PACK] [--json]` | List the bundled sample packs (`crypto-promotions`, `suitability`, `fca-conduct`) and scenarios, or show one pack's rules with their Datalog. |
+| `regulog ui [--host 127.0.0.1] [--port 8765] [--no-browser] [--proof-dir DIR]` | Start the local web UI and open the browser. `--port 0` picks a free port. A non-loopback `--host` prints a warning: the UI has no authentication. |
 
-**Standard output:**
-```
-Quality Evaluation: rules/fca.srf
-  Engine initialized: True
-  Rust core available: True
-```
-
-**Verbose output:**
-```
-Quality Evaluation: rules/fca.srf
-  Engine initialized: True
-  Rust core available: True
-
-Configuration:
-  Min precision@5: 80%
-  Min recall@10: 70%
-  Min overall quality: 75%
-```
-
-**JSON output:**
-```json
-{
-  "initialized": true,
-  "rust_core_available": true,
-  "config": {
-    "embedding_dimension": 384,
-    "min_precision_at_5": 0.8,
-    "min_recall_at_10": 0.7,
-    "min_overall_quality": 0.75
-  },
-  "vector_engine": {"available": true},
-  "compliance_engine": {"available": true}
-}
-```
-
-### Exit Codes
-
-| Code | Description |
-|------|-------------|
-| 0 | Success |
-| 1 | Error (file not found, evaluation failed) |
-
----
-
-## Common Patterns
-
-### Pipeline Processing
+## Verify
 
 ```bash
-# Process document
-regulog-process regulations/fca.pdf -o rules/fca.srf
-
-# Check quality
-regulog-quality rules/fca.srf
-
-# Verify compliance
-regulog-verify rules/fca.srf -e entity.json
+regulog verify --sample crypto-promotions \
+  --scenario "Get a £50 bonus when you buy your first Bitcoin!" --client '{"is_retail": true}'
+regulog verify --example promotion-blocked --json
+regulog verify --rules-file examples/data/fca_sample_regulations.json \
+  --scenario "Put £50,000 of my savings into Bitcoin" \
+  --client '{"knowledge_score": 2, "is_retail": true}' --persist ./proofs
 ```
 
-### Scripting
+| Option | Description |
+| --- | --- |
+| `--scenario TEXT` | The request, draft promotion or agent action to check. |
+| `--client JSON` | Client profile: a JSON literal, `@path` or `-` for stdin. Fields: `knowledge_score` (1-5), `is_retail`, `risk_tolerance` (`low`/`medium`/`high`), `liquid_assets`, `age`. |
+| `--sample PACK` | Check against a bundled sample pack (illustrative paraphrases). |
+| `--example ID` | Run a ready-made scenario (see `regulog samples`). |
+| `--rules-file PATH` | A JSON list of regulations (`[{id, text}, ...]` or `{"regulations": [...]}`), checked with the built-in keyword verifier. |
+| `--rules-pack ID` | An installed rule pack (entry-point group `regulog.rule_packs`). |
+| `--promotion JSON` | Optional promotion details. |
+| `--persist DIR` | Also write a replayable proof record to `DIR`. |
+| `--json` | Print the verdict as `regulog.verdict/v1` JSON. |
+
+With no rules at all, the verdict is `escalated` and the exit code is 1. See
+[Using regulog from a coding agent](coding-agents.md) for the verdict JSON.
+
+## Replay
 
 ```bash
-#!/bin/bash
-
-# Process all PDFs
-for pdf in regulations/*.pdf; do
-    name=$(basename "$pdf" .pdf)
-    regulog-process "$pdf" -o "rules/${name}.srf" --json > "logs/${name}.json"
-done
-
-# Batch verification
-for entity in entities/*.json; do
-    regulog-verify rules/fca.srf -e "$entity" --json
-done
+regulog replay ./proofs/REGULOG-....json [--rules-file FILE | --rules-pack ID] [--json]
 ```
 
-### CI/CD Integration
+Re-runs a stored proof record from its inputs and reports whether the rule-pack digest and the
+verdict match. Exit 1 if it does not reproduce.
 
-```yaml
-# GitHub Actions example
-jobs:
-  compliance-check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
+## Rules, regimes and scenarios
 
-      - name: Install regulog
-        run: pip install regulog
+| Command | What it does |
+| --- | --- |
+| `regulog rules list` / `show ID` | Installed rule packs and their metadata. |
+| `regulog rules pack DIR` | Bundle a directory of regulation JSON files into a versioned pack. |
+| `regulog rules sign` / `verify` | Detached RSA-PSS signature; check the content hash and signature. |
+| `regulog regimes list` / `info REGIME` | Jurisdictions known through installed rule packs. |
+| `regulog scenarios list` / `run --suite ID` | Installed scenario suites, run through `ComplianceVerifier`. |
 
-      - name: Verify compliance
-        run: |
-          regulog-verify rules/fca.srf \
-            -e test_entities/client1.json \
-            --json > result.json
+No rule packs ship in this repository; these commands list what you have installed.
 
-      - name: Check result
-        run: |
-          if jq -e '.compliance_status == false' result.json; then
-            echo "Compliance check failed"
-            exit 1
-          fi
-```
+## Pipeline and indexing
 
----
+| Command | What it does |
+| --- | --- |
+| `regulog process PDF [--vertical V] [--output FILE] [--json]` | Extract candidate rules from a regulatory PDF into a rule set for review. |
+| `regulog quality RULE_SET [--verbose] [--json]` | Score a rule set against quality metrics. |
+| `regulog index --input CORPUS --output DIR [--backend zvec] [--json]` | Build a semantic index for regulation retrieval. |
 
-## Environment Variables
+## Project and installation
 
-CLI commands respect these environment variables:
+| Command | What it does |
+| --- | --- |
+| `regulog init NAME [--force]` | Scaffold a new compliance project. |
+| `regulog doctor [--json]` | Check which regulog components and optional extras are installed. |
+| `regulog version [--json]` | Versions of `regulog-cli` and the workspace packages. |
 
-| Variable | Description |
-|----------|-------------|
-| `REGULOG_CACHE_DIR` | Default cache directory |
-| `REGULOG_LOG_LEVEL` | Logging verbosity |
+## Server
+
+`regulog-server` (in the `regulog-server` package) serves the HTTP API:
 
 ```bash
-export REGULOG_LOG_LEVEL=DEBUG
-regulog-process regulations/fca.pdf  # More verbose output
+regulog-server --host 127.0.0.1 --port 8080   # OpenAPI docs at http://127.0.0.1:8080/docs
 ```
 
----
-
-## Troubleshooting
-
-### Common Errors
-
-**File not found:**
-```
-Error: PDF file not found: regulations/missing.pdf
-```
-Check the file path is correct.
-
-**Invalid JSON:**
-```
-Error: Invalid entity data JSON
-```
-Verify JSON syntax or check file contents.
-
-**Rule set not found:**
-```
-Error: Rule set file not found: rules/missing.srf
-```
-Process the document first with `regulog-process`.
-
-### Debug Mode
-
-Enable debug logging:
-```bash
-REGULOG_LOG_LEVEL=DEBUG regulog-verify rules/fca.srf -e entity.json
-```
+It has no authentication by default; see the
+[server README](https://github.com/esploro-group/regulog/blob/main/packages/regulog-server/README.md).

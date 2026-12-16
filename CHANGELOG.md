@@ -55,6 +55,36 @@ has been published to PyPI or crates.io yet.
   `to_dict()`, which emits the stable `regulog.verdict/v1` JSON shape used by
   `regulog verify --json`, the adapters and the server.
 
+### Added (try it, and use it from a coding agent)
+- `regulog demo`: an offline tour with no API keys. A blocked and a released
+  promotion with derivations and audit trails, a proof record replayed, a LangGraph
+  agent's tool call blocked through the LangGraph adapter, a retrieval miss
+  escalated, and two engines disagreeing (refused). `--json` emits `regulog.demo/v1`.
+- `regulog guide` (and `--json`, `regulog.guide/v1`): commands, inputs, the verdict
+  JSON shape, exit codes and an example, for coding agents. Bare `regulog` prints an
+  overview.
+- `regulog samples`, `regulog verify --sample PACK` and `regulog verify --example ID`.
+- `--json` on `doctor`, `version`, `rules`, `scenarios` and `regimes`. Exit codes
+  are documented: 0 released, 1 not released, 2 invalid input, 3 component missing.
+- `regulog_core.samples`: three sample packs (`crypto-promotions`, `suitability`,
+  `fca-conduct`; illustrative paraphrases), eight scenarios and replayable records.
+  The first two packs run a Datalog encoding and an independent audit checklist and
+  return `refused` when they disagree.
+- `regulog ui`: a local web UI (Vue 3 + Tailwind) on 127.0.0.1 covering verify,
+  proof records and replay, rules and retrieval, text to rules, the adapters with a
+  live LangGraph run, and the OpenAPI docs. The built assets ship inside
+  `regulog-server`, so Node is not needed to run it; the `ui` extra of
+  `regulog-cli` pulls in the server. CI type-checks and rebuilds the UI and fails
+  if the committed build is stale.
+- Server: `GET /v1/proofs` lists stored proof records. The `/v1/samples` API that
+  backs the UI is mounted only when the UI is enabled.
+- Pipeline: public `PDFProcessorAgent.extract_rules_from_text` and
+  `LogicSynthesizerAgent.synthesize_template`.
+- `AGENTS.md` and `llms.txt` at the repository root; docs pages "Try it in a minute"
+  and "Using regulog from a coding agent"; a rewritten CLI reference; screenshots of
+  each capability, regenerated from real runs by `scripts/screenshots/generate.py`.
+- CI's end-to-end job runs `regulog demo` and checks its JSON.
+
 ### Added
 - Finance examples: `examples/finance/promotion_gate.py` (block a non-compliant
   cryptoasset promotion before an AI adviser sends it) and
@@ -66,6 +96,8 @@ has been published to PyPI or crates.io yet.
 - CI jobs for the Rust crate (`cargo test`, `cargo clippy`) and for ruff.
 
 ### Changed
+- `regulog verify` with no rules now reports `escalated` and exits 1, instead of
+  reporting compliant.
 - README and docs site rewritten to describe the v0.3 package layout and to state
   plainly what is experimental: the keyword-driven demo verifier, the dual-engine
   path that needs an LLM, the prototype Rust crate, and that no package is on PyPI.

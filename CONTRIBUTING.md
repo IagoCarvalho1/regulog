@@ -40,10 +40,12 @@ This installs every package under `packages/` in editable mode into `.venv/`.
 | `packages/<name>/src/<import_name>/` | Source for each Python package |
 | `packages/<name>/tests/` | Tests for that package |
 | `packages/<name>/CHANGELOG.md` | Per-package changelog |
+| `ui/` | Web UI source (Vue 3 + TypeScript + Tailwind); see [Web UI](#web-ui) |
 | `regulog-core/` | Experimental Rust crate (not used by the Python packages) |
 | `documentation/` | mkdocs site published at <https://docs.esploro.group/regulog/> |
 | `docs/` | Design notes and worked examples |
 | `examples/` | Sample regulations and notebooks |
+| `scripts/screenshots/` | Regenerates the README and docs screenshots from real runs |
 | `.claude/skills/` | Claude Code skill definitions used by `RegulogAgentOptions` |
 
 ## Running the checks
@@ -67,6 +69,35 @@ uv run pytest packages/regulog-core/tests/test_backend.py -k derivation -v
 Tests marked `integration` or `slow` can be selected with `-m`. Tests that need an
 `OPENAI_API_KEY`, Soufflé, Squirrel or AutoGen skip themselves when those are not
 available. No test should need network access or a paid API key to pass.
+
+## Web UI
+
+`regulog ui` serves a Vue 3 + Tailwind app from
+`packages/regulog-server/src/regulog_server/ui/static/`. The built files are committed,
+so Python users never need Node. To work on the UI you need Node 22 (what CI uses):
+
+```bash
+uv run regulog ui --no-browser --port 8765   # terminal 1: the Python API
+cd ui && npm ci && npm run dev               # terminal 2: Vite dev server, proxies /v1 to :8765
+```
+
+Before you commit:
+
+```bash
+cd ui
+npm run typecheck   # vue-tsc
+npm run build       # rewrites packages/regulog-server/src/regulog_server/ui/static/
+```
+
+Commit the rebuilt `static/` directory with your source change. CI rebuilds it and fails
+if the committed build is stale. Keep the UI dependency-light (no router or state
+library), keep it talking only to `/v1/samples` and `/v1/proofs`, and never let the
+browser send a file path. The UI's API is tested with FastAPI's TestClient in
+`packages/regulog-server/tests/test_ui_api.py`.
+
+To refresh the screenshots after a visible change, run
+`uv run python scripts/screenshots/generate.py` (it needs a headless Chromium; see the
+script's docstring).
 
 ## Making a change
 

@@ -8,10 +8,10 @@ built-in ``ComplianceVerifier``.
 
 The rule pack is small, so this example plugs in a "search" that returns every
 rule instead of the top 5 semantic matches. That matters: the verifier only
-checks the regulations retrieval hands it, so if retrieval misses the relevant
-rule the request is released (it fails open). With the default
-``ZVectorSearchTool`` and top_k=5, the Bitcoin request below is released for
-exactly that reason.
+checks the regulations retrieval hands it. With the default
+``ZVectorSearchTool`` and top_k=5 the crypto rule is not retrieved, so the
+Bitcoin request below is escalated for review by a person (the verifier fails
+closed) instead of being blocked with a cited rule.
 
 Note that the built-in verifier is a demonstration: it derives rules from the
 regulation text with keyword triggers (text mentioning "crypto" adds a

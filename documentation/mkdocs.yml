@@ -64,6 +64,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting Started:
+    - Try it in a minute: getting-started/try-it.md
     - Installation: getting-started/installation.md
     - Quick Start: getting-started/quickstart.md
     - First Verification: getting-started/first-verification.md
@@ -97,6 +98,7 @@ nav:
   - Reference:
     - Configuration: reference/configuration.md
     - CLI Commands: reference/cli-commands.md
+    - Coding agents: reference/coding-agents.md
     - Backends: reference/backends.md
     - Tools: reference/tools.md
     - Agent SDK Config: reference/agent-sdk.md

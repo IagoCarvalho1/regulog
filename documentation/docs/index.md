@@ -13,7 +13,7 @@ Part of [Esploro](https://www.esploro.group).
     paraphrases and have not been reviewed by a regulator or a compliance professional. A
     verdict is only as correct as the rules and facts you give it; it is not legal advice.
     See the [README's Status section](https://github.com/esploro-group/regulog#status) for the
-    known gaps, including that the demo verifier fails open when retrieval misses a rule.
+    known gaps. When no rule covers a request, the verifier escalates rather than releasing it.
 
     Some pages in this site still describe the pre-0.3 single-package API (`RegulogEngine`,
     `RegulogConfig`), which no longer exists. In v0.3 the code is split into packages such as
@@ -70,27 +70,27 @@ flowchart LR
 
 ## Try it
 
+No API keys and no network after install:
+
 ```bash
-git clone https://github.com/esploro-group/regulog
-cd regulog
+git clone https://github.com/esploro-group/regulog && cd regulog
 uv sync --all-packages --all-extras
-uv run python examples/finance/promotion_gate.py
+uv run regulog demo      # the tour in your terminal
+uv run regulog ui        # the same in your browser, on 127.0.0.1
+uv run regulog guide     # commands, verdict JSON and exit codes, for coding agents
 ```
 
-Or with the demo verifier and the sample FCA rules:
+See [Try it in a minute](getting-started/try-it.md) for what each step shows, and
+[Using regulog from a coding agent](reference/coding-agents.md) for the JSON contract.
+
+In Python, with a bundled sample pack:
 
 ```python
-import asyncio, json
-from regulog_core import ClientProfile, ComplianceVerifier
+from regulog_core.samples import evaluate
 
-regs = json.load(open("examples/data/fca_sample_regulations.json"))
-result = asyncio.run(ComplianceVerifier().verify(
-    scenario="Put £50,000 of my savings into Bitcoin",
-    client_profile=ClientProfile(knowledge_score=2, is_retail=True),
-    regulations=regs,
-))
-print(result.compliant)    # False
-print(result.violations)   # [{'predicate': 'violation_crypto', ...}]
+result = evaluate("crypto-promotions", "Get a £50 bonus when you buy your first Bitcoin!")
+print(result.verdict)              # blocked
+print(result.regulations_cited)    # the rules that fired
 ```
 
 ---
