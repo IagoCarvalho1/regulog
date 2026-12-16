@@ -1,6 +1,6 @@
 site_name: regulog Documentation
 site_description: Compliance verification for AI agents - framework adapters, dual-engine Datalog runtime, rule ingestion
-site_url: https://docs.esploro.group/regulog/
+site_url: https://esploro-group.github.io/regulog/
 repo_url: https://github.com/esploro-group/regulog
 repo_name: esploro-group/regulog
 

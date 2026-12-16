@@ -1,5 +1,17 @@
 # Installation
 
+!!! warning "Not on PyPI yet"
+    No regulog package has been published to PyPI, so the `pip install` commands on this page
+    do not work yet. Until the first release, install from a checkout:
+
+    ```bash
+    git clone https://github.com/esploro-group/regulog && cd regulog
+    uv sync --all-packages --all-extras
+    uv run regulog demo
+    ```
+
+    [Try it in a minute](try-it.md) walks through the same steps.
+
 This guide covers installing regulog for both users and developers.
 
 ---

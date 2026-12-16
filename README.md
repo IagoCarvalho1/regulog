@@ -14,7 +14,7 @@
   <a href="https://github.com/esploro-group/regulog/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/esploro-group/regulog/actions/workflows/ci.yml/badge.svg"></a>
   <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-14324f.svg"></a>
   <a href="pyproject.toml"><img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-14324f.svg"></a>
-  <a href="https://docs.esploro.group/regulog/"><img alt="Docs: docs.esploro.group/regulog" src="https://img.shields.io/badge/docs-docs.esploro.group%2Fregulog-14324f.svg"></a>
+  <a href="https://esploro-group.github.io/regulog/"><img alt="Docs" src="https://img.shields.io/badge/docs-esploro--group.github.io%2Fregulog-14324f.svg"></a>
   <a href="#status"><img alt="Status: experimental" src="https://img.shields.io/badge/status-experimental-b79b52.svg"></a>
 </p>
 
@@ -262,8 +262,9 @@ print(proof.derivation_steps)  # the rule that fired and its substitution {'P': 
 
 ## Framework adapters
 
-Install one with `pip install "regulog-integrations[<extra>]"`. Each adapter offers regulog as a tool
-the model can call, and `ComplianceGate` guards the action itself: wrap the function that places
+In a checkout, `uv sync --all-packages --all-extras` installs every adapter. The packages are not
+on PyPI yet; once they are, `pip install "regulog-integrations[<extra>]"` installs one. Each
+adapter offers regulog as a tool the model can call, and `ComplianceGate` guards the action itself: wrap the function that places
 the order or sends the promotion, and it only runs when regulog releases the call.
 
 | Framework | Extra | Entry points | Package and version tested | Hook used | Verified offline end to end | LLM step exercised | Status |
@@ -281,7 +282,7 @@ The model's own choices are never exercised. CI re-runs each framework with its 
 All adapters wrap the same verifier, so the notes under [Status](#status) apply to each of them.
 `regulog ui` shows a snippet for each on its Adapters page. Details:
 [`packages/regulog-integrations`](packages/regulog-integrations/README.md#compatibility) and the
-[integrations docs](https://docs.esploro.group/regulog/integrations/).
+[integrations docs](https://esploro-group.github.io/regulog/integrations/).
 
 ```python
 import json

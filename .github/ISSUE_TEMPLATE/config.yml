@@ -4,5 +4,11 @@ contact_links:
     url: https://github.com/esploro-group/regulog/security/advisories/new
     about: Please report security issues privately, not as a public issue.
   - name: Documentation
-    url: https://docs.esploro.group/regulog/
+    url: https://esploro-group.github.io/regulog/
     about: Installation, usage and API reference.
+  - name: Question or help using regulog
+    url: https://github.com/orgs/esploro-group/discussions
+    about: Ask in the Esploro Discussions (Q&A).
+  - name: Want to contribute? Start here
+    url: https://github.com/orgs/esploro-group/projects/1
+    about: The public roadmap board. Pick a "good first issue" and comment to claim it.

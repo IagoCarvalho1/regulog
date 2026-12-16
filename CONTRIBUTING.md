@@ -42,7 +42,7 @@ This installs every package under `packages/` in editable mode into `.venv/`.
 | `packages/<name>/CHANGELOG.md` | Per-package changelog |
 | `ui/` | Web UI source (Vue 3 + TypeScript + Tailwind); see [Web UI](#web-ui) |
 | `regulog-core/` | Experimental Rust crate (not used by the Python packages) |
-| `documentation/` | mkdocs site published at <https://docs.esploro.group/regulog/> |
+| `documentation/` | mkdocs site published at <https://esploro-group.github.io/regulog/> |
 | `docs/` | Design notes and worked examples |
 | `examples/` | Sample regulations and notebooks |
 | `scripts/screenshots/` | Regenerates the README and docs screenshots from real runs |

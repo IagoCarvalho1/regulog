@@ -49,7 +49,7 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/esploro-group/regulog"
-Documentation = "https://docs.esploro.group/regulog/"
+Documentation = "https://esploro-group.github.io/regulog/"
 "Bug Tracker" = "https://github.com/esploro-group/regulog/issues"
 
 [tool.uv.sources]

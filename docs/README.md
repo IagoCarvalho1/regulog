@@ -4,11 +4,16 @@ This directory holds design notes, worked examples and engine guides written
 while regulog was being built. They are **not** the user documentation: for
 installation, usage and API reference see the mkdocs site in
 [`../documentation/`](../documentation/) (published at
-<https://docs.esploro.group/regulog/>).
+<https://esploro-group.github.io/regulog/>).
 
 Many of these notes predate the v0.3 split into `packages/*` and still use the
 old `regulog.*` import paths and `python/regulog/` file layout. Treat them as
 background on the design, not as runnable instructions.
+
+They also describe intended designs, not results. Where a note gives a latency, an accuracy
+figure, or says a design is "examination ready", that is a goal written at design time: none of
+it has been measured or tested with a regulator. The [README status section](../README.md#status)
+says what regulog does today.
 
 ## Architecture
 

@@ -1,5 +1,10 @@
 # Quick Start
 
+!!! warning "Out of date"
+    This page predates the current package layout and its commands do not work as written
+    ([#19](https://github.com/esploro-group/regulog/issues/19)). Use
+    [Try it in a minute](try-it.md) instead.
+
 Get regulog running in 5 minutes.
 
 ---

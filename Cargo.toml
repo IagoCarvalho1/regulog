@@ -9,7 +9,7 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/esploro-group/regulog"
 homepage = "https://github.com/esploro-group/regulog"
-documentation = "https://docs.esploro.group/regulog/"
+documentation = "https://esploro-group.github.io/regulog/"
 keywords = ["regulatory", "compliance", "ai", "verification", "dual-engine"]
 categories = ["development-tools", "science"]
 

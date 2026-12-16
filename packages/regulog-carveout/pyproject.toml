@@ -48,7 +48,7 @@ carveout = "regulog_carveout.registry:rule_pack"
 
 [project.urls]
 Homepage = "https://github.com/esploro-group/regulog"
-Documentation = "https://docs.esploro.group/regulog/carveout/"
+Documentation = "https://esploro-group.github.io/regulog/carveout/"
 "Bug Tracker" = "https://github.com/esploro-group/regulog/issues"
 
 [tool.uv.sources]

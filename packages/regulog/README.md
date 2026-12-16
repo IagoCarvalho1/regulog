@@ -70,7 +70,7 @@ exactly what they use.
 ## More
 
 - Main repo: [`esploro-group/regulog`](https://github.com/esploro-group/regulog)
-- Documentation: <https://docs.esploro.group/regulog/>
+- Documentation: <https://esploro-group.github.io/regulog/>
 
 ## License
 
