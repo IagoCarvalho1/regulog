@@ -55,13 +55,6 @@ has been published to PyPI or crates.io yet.
   `to_dict()`, which emits the stable `regulog.verdict/v1` JSON shape used by
   `regulog verify --json`, the adapters and the server.
 
-### Changed (breaking)
-- **Renamed to regulog.** Distributions are now `regulog-*`,
-  imports are `regulog_*`, the CLI is `regulog` and the server is
-  `regulog-server`, the Rust crate is `regulog-core`, environment variables use the
-  `REGULOG_` prefix, entry-point groups are `regulog.rule_packs` /
-  `regulog.scenario_suites`, and proof IDs start `REGULOG-`.
-
 ### Added
 - Finance examples: `examples/finance/promotion_gate.py` (block a non-compliant
   cryptoasset promotion before an AI adviser sends it) and
@@ -76,7 +69,7 @@ has been published to PyPI or crates.io yet.
 - README and docs site rewritten to describe the v0.3 package layout and to state
   plainly what is experimental: the keyword-driven demo verifier, the dual-engine
   path that needs an LLM, the prototype Rust crate, and that no package is on PyPI.
-- Docs pages now use `regulog_*` import paths instead of the pre-0.3 `regulog.*` ones.
+- Docs pages now use the `regulog_*` import paths of the 0.3 workspace.
 - Makefile targets now run the uv workspace and the Rust crate.
 
 ### Fixed
@@ -94,7 +87,7 @@ has been published to PyPI or crates.io yet.
 ## [0.3.0] - 2026-04-30
 
 ### Changed
-- (As an internal prototype.) Split the monolithic package into a uv workspace of independently
+- Split the monolithic package into a uv workspace of independently
   versioned packages: `regulog-core`, `regulog-search`, `regulog-runtime`, `regulog-llm`,
   `regulog-pipeline`, `regulog-integrations`, `regulog-cli`, `regulog-server` and the `regulog`
   meta-package. See each package's `CHANGELOG.md`.

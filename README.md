@@ -29,7 +29,7 @@ team three things:
 - **The plumbing around it:** a PDF-to-rules ingestion pipeline, regulation retrieval, a
   `regulog` CLI with replayable proof records, and a FastAPI server (`regulog-server`).
 
-Formerly an internal prototype. Part of [Esploro](https://www.esploro.group), a group of evidence-first,
+Part of [Esploro](https://www.esploro.group), a group of evidence-first,
 open-source finance tools.
 
 > **Need certified rule packs rather than an agent runtime?** Look at

@@ -6,7 +6,7 @@
 trading agent or onboarding bot and the customer. A non-compliant action is blocked before it
 happens, with the rule it broke and a trail your compliance team can replay.
 
-Formerly an internal prototype. Part of [Esploro](https://www.esploro.group).
+Part of [Esploro](https://www.esploro.group).
 
 !!! warning "Status: experimental (v0.3)"
     regulog is research-grade software. The rule sets shipped as examples are illustrative

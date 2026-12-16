@@ -81,7 +81,7 @@ The fall-through behaviour is deterministic and exercised by every adapter integ
 
 ### Production indexing
 
-To populate a zvec index from scratch:
+To build a new zvec index:
 
 ```bash
 python scripts/index_regulations.py \
