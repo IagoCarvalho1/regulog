@@ -2,7 +2,7 @@
 
 > A pre-built compliance graph (retrieve → verify → respond), and a guard for action tools run by LangGraph's `ToolNode`.
 
-Tested with `langgraph` 1.0.7: compiled graphs run with `invoke` and `ainvoke`, no API key. regulog's own graph has no LLM node; the `ToolNode` test uses a deterministic tool-calling node in place of a model. See the [compatibility matrix](index.md#compatibility).
+Tested with `langgraph` 1.0.7 (locked) and 1.3.3 (newest): compiled graphs run with `invoke` and `ainvoke`, no API key. regulog's own graph has no LLM node; the `ToolNode` test uses a deterministic tool-calling node in place of a model. See the [compatibility matrix](index.md#compatibility).
 
 ---
 

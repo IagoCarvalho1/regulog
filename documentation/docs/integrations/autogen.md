@@ -2,7 +2,7 @@
 
 > regulog as AutoGen `FunctionTool`s, a pre-configured `AssistantAgent`, and a guard for your own action tools. Targets the current `autogen-agentchat` API (0.4 and later).
 
-Tested with `autogen-agentchat` 0.7.5 and `autogen-ext` 0.7.5: a real `AssistantAgent.run()` driven by AutoGen's `ReplayChatCompletionClient` (replayed function calls, no API key). The model's own choices are not exercised. See the [compatibility matrix](index.md#compatibility).
+Tested with `autogen-agentchat` 0.7.5 and `autogen-ext` 0.7.5 (locked and newest): a real `AssistantAgent.run()` driven by AutoGen's `ReplayChatCompletionClient` (replayed function calls, no API key). The model's own choices are not exercised. See the [compatibility matrix](index.md#compatibility).
 
 The legacy 0.2 API (`from autogen import ConversableAgent`, `register_function`) is not supported: the `pyautogen` package now installs a shim with no `autogen` module ([#22](https://github.com/esploro-group/regulog/issues/22)). `register_compliance_tools` was removed with it; use `compliance_tools()`.
 

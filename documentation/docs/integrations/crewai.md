@@ -2,7 +2,7 @@
 
 > regulog as CrewAI tools, a guard for your own action tools, and a ready-made `ComplianceCrew` whose agent verifies with regulog rather than with the model's judgement.
 
-Tested with `crewai` 1.9.0: a real `Crew.kickoff()` driven by a scripted `crewai.BaseLLM` (CrewAI's own executor parses the turns, validates arguments and runs the tools; no API key). The model's own choices are not exercised. See the [compatibility matrix](index.md#compatibility).
+Tested with `crewai` 1.9.0 (locked) and 1.15.52 (newest): a real `Crew.kickoff()` driven by a scripted `crewai.BaseLLM` (CrewAI's own executor parses the turns, validates arguments and runs the tools; no API key). The model's own choices are not exercised. See the [compatibility matrix](index.md#compatibility).
 
 ---
 

@@ -35,15 +35,16 @@ product or a verifier error **fails closed**.
 
 | Framework | Package and version tested | Hook used | Verified offline end to end | LLM step exercised | Status |
 | --- | --- | --- | --- | --- | --- |
-| LangChain | `langchain` 1.2.7, `langchain-core` 1.2.7 | Tool (`RegulogComplianceTool`, a `BaseTool`); action guard (`ComplianceGate` + `StructuredTool`) | Yes: `langchain.agents.create_agent` driven by `GenericFakeChatModel` | No: scripted tool calls | Verified |
-| LangGraph | `langgraph` 1.0.7 | Graph nodes (`build_compliance_graph`); action guard in the prebuilt `ToolNode` | Yes: compiled graphs, `invoke` and `ainvoke` | No: regulog's graph has no LLM node; the `ToolNode` graph uses a deterministic tool-calling node | Verified |
-| CrewAI | `crewai` 1.9.0 | Tools (`RegulogComplianceCrewTool`, `RegulogSearchCrewTool`); action guard (`ComplianceGate` + `crewai.tools.tool`) | Yes: `Crew.kickoff()` driven by a scripted `crewai.BaseLLM` | No: scripted ReAct turns | Verified |
-| AutoGen | `autogen-agentchat` 0.7.5, `autogen-ext` 0.7.5 | `FunctionTool`s on an `AssistantAgent`; action guard (`ComplianceGate` + `FunctionTool`) | Yes: `AssistantAgent.run()` driven by `ReplayChatCompletionClient` | No: replayed function calls | Verified (ported from the 0.2 API, [#22](https://github.com/esploro-group/regulog/issues/22)) |
-| Claude Agent SDK | `claude-agent-sdk` 0.1.71 | `PreToolUse` hook (`RegulogToolGuard`); in-process MCP server (`RegulogMcpServer`) | Partly: a real `ClaudeSDKClient` runs the hook and MCP server through the SDK's control protocol; a scripted transport plays the Claude Code CLI | No; the CLI applying the `deny` decision is not exercised either | Verified at the SDK boundary |
+| LangChain | `langchain` 1.2.7 / `langchain-core` 1.2.7 (locked); 1.7.0 / 1.9.5 (newest) | Tool (`RegulogComplianceTool`, a `BaseTool`); action guard (`ComplianceGate` + `StructuredTool`) | Yes: `langchain.agents.create_agent` driven by `GenericFakeChatModel` | No: scripted tool calls | Verified |
+| LangGraph | `langgraph` 1.0.7 (locked); 1.3.3 (newest) | Graph nodes (`build_compliance_graph`); action guard in the prebuilt `ToolNode` | Yes: compiled graphs, `invoke` and `ainvoke` | No: regulog's graph has no LLM node; the `ToolNode` graph uses a deterministic tool-calling node | Verified |
+| CrewAI | `crewai` 1.9.0 (locked); 1.15.52 (newest) | Tools (`RegulogComplianceCrewTool`, `RegulogSearchCrewTool`); action guard (`ComplianceGate` + `crewai.tools.tool`) | Yes: `Crew.kickoff()` driven by a scripted `crewai.BaseLLM` | No: scripted ReAct turns | Verified |
+| AutoGen | `autogen-agentchat` 0.7.5, `autogen-ext` 0.7.5 (locked and newest) | `FunctionTool`s on an `AssistantAgent`; action guard (`ComplianceGate` + `FunctionTool`) | Yes: `AssistantAgent.run()` driven by `ReplayChatCompletionClient` | No: replayed function calls | Verified (ported from the 0.2 API, [#22](https://github.com/esploro-group/regulog/issues/22)) |
+| Claude Agent SDK | `claude-agent-sdk` 0.1.71 (locked); 0.2.195 (newest) | `PreToolUse` hook (`RegulogToolGuard`); in-process MCP server (`RegulogMcpServer`) | Partly: a real `ClaudeSDKClient` runs the hook and MCP server through the SDK's control protocol; a scripted transport plays the Claude Code CLI | No; the CLI applying the `deny` decision is not exercised either | Verified at the SDK boundary |
 
-Tested on Python 3.13 with the versions in `uv.lock`. The [Integrations workflow](../../.github/workflows/integrations.yml)
-re-runs each row with only that extra installed, both with the locked version and with the newest
-release of the framework, on every push and weekly. Older versions inside each extra's range are
+"Locked" is the version in `uv.lock`, tested on Python 3.13. "Newest" is the newest release on
+2026-12-16, installed fresh with only that extra and tested on Python 3.12. The
+[Integrations workflow](../../.github/workflows/integrations.yml) repeats both for each row, with
+only that extra installed, on every push and weekly. Older versions inside each extra's range are
 not tested. The tests are `tests/test_e2e_<framework>.py`, and `tests/test_docs.py` runs every
 Python snippet in this README and in the integration docs.
 

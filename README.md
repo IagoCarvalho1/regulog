@@ -246,11 +246,11 @@ the order or sends the promotion, and it only runs when regulog releases the cal
 
 | Framework | Extra | Entry points | Package and version tested | Hook used | Verified offline end to end | LLM step exercised | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| LangChain | `langchain` | `RegulogComplianceTool`, `ComplianceGate` | `langchain` 1.2.7 | Tool; guarded `StructuredTool` | Yes (`create_agent` + `GenericFakeChatModel`) | No | Verified |
-| LangGraph | `langgraph` | `build_compliance_graph()` | `langgraph` 1.0.7 | Graph nodes; guarded tool in `ToolNode` | Yes (compiled graphs) | No (no LLM node) | Verified |
-| CrewAI | `crewai` | `ComplianceCrew`, `RegulogComplianceCrewTool` | `crewai` 1.9.0 | Tools; guarded `@tool` | Yes (`Crew.kickoff()` + scripted `BaseLLM`) | No | Verified |
-| AutoGen | `autogen` | `compliance_tools()`, `RegulogComplianceAssistant` | `autogen-agentchat` 0.7.5 | `FunctionTool`s; guarded `FunctionTool` | Yes (`AssistantAgent` + `ReplayChatCompletionClient`) | No | Verified |
-| Claude Agent SDK | `claude` | `RegulogToolGuard`, `RegulogMcpServer`, `RegulogAgentOptions` | `claude-agent-sdk` 0.1.71 | `PreToolUse` hook; in-process MCP server | Partly (real SDK client, scripted CLI transport) | No | Verified at the SDK boundary |
+| LangChain | `langchain` | `RegulogComplianceTool`, `ComplianceGate` | `langchain` 1.2.7; newest 1.7.0 | Tool; guarded `StructuredTool` | Yes (`create_agent` + `GenericFakeChatModel`) | No | Verified |
+| LangGraph | `langgraph` | `build_compliance_graph()` | `langgraph` 1.0.7; newest 1.3.3 | Graph nodes; guarded tool in `ToolNode` | Yes (compiled graphs) | No (no LLM node) | Verified |
+| CrewAI | `crewai` | `ComplianceCrew`, `RegulogComplianceCrewTool` | `crewai` 1.9.0; newest 1.15.52 | Tools; guarded `@tool` | Yes (`Crew.kickoff()` + scripted `BaseLLM`) | No | Verified |
+| AutoGen | `autogen` | `compliance_tools()`, `RegulogComplianceAssistant` | `autogen-agentchat` 0.7.5 (newest) | `FunctionTool`s; guarded `FunctionTool` | Yes (`AssistantAgent` + `ReplayChatCompletionClient`) | No | Verified |
+| Claude Agent SDK | `claude` | `RegulogToolGuard`, `RegulogMcpServer`, `RegulogAgentOptions` | `claude-agent-sdk` 0.1.71; newest 0.2.195 | `PreToolUse` hook; in-process MCP server | Partly (real SDK client, scripted CLI transport) | No | Verified at the SDK boundary |
 
 "Verified" means a test builds a real agent in that framework, with the framework's own offline or
 scripted model and no API key, and shows a non-compliant action blocked with the cited rule and

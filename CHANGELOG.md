@@ -49,6 +49,30 @@ has been published to PyPI or crates.io yet.
   an optional shared proxy secret and certificate fingerprint pinning. The trust
   model is documented in `packages/regulog-server/README.md`.
 
+### Framework adapters (verified against the real frameworks)
+- **Every adapter is tested end to end against its framework**, offline and with no
+  API key: LangChain `create_agent` with `GenericFakeChatModel`, LangGraph compiled
+  graphs and `ToolNode`, CrewAI `Crew.kickoff()` with a scripted `BaseLLM`, AutoGen
+  `AssistantAgent` with `ReplayChatCompletionClient`, and a real Claude Agent SDK
+  client over a scripted CLI transport. Each shows a blocked action citing the rule and
+  proof ID, a released one, and fail-closed handling of an unknown product or a
+  verifier error. A compatibility matrix is in the README and the integrations docs; a
+  new CI workflow re-runs each framework, locked and at its newest release.
+- **`ComplianceGate`** (`regulog_integrations.base`) guards an action: the wrapped
+  function only runs when regulog releases the call. **`RegulogToolGuard`** does the
+  same as a Claude Agent SDK `PreToolUse` hook, and `RegulogMcpServer` now builds a real
+  in-process SDK MCP server.
+- **AutoGen adapter ported to `autogen-agentchat` 0.4+**; the extra no longer installs
+  `pyautogen` 0.10, which has no `autogen` module
+  ([#22](https://github.com/esploro-group/regulog/issues/22)).
+- Fixed: LangChain `tool.invoke()` raised `TypeError` and the model saw a single
+  `kwargs` argument; CrewAI's `ComplianceCrew` never gave its agent the regulog tools;
+  `RegulogAgentOptions` forced `model="llama3.3:latest"`, resumed the last
+  conversation and auto-accepted edits; `for_demo(max_turns=...)` raised. Every adapter
+  now fails closed on a verifier or search error. The integration docs, notebooks and
+  `regulog ui` adapter snippets were rewritten against the real APIs and are run by
+  tests. See `packages/regulog-integrations/CHANGELOG.md`.
+
 ### Added (verdict shape)
 - `ComplianceResult` gains `verdict` (`released` | `blocked` | `escalated` |
   `refused`), `escalation_reasons`, `derivation_steps`, `audit_trail` and

@@ -2,7 +2,7 @@
 
 > regulog as LangChain `BaseTool`s, plus a guard that stops an action tool unless regulog releases it. Works with `langchain.agents.create_agent`, LangGraph's `ToolNode`, and any runnable that takes tools.
 
-Tested with `langchain` 1.2.7 / `langchain-core` 1.2.7: a real `create_agent` agent driven by LangChain's `GenericFakeChatModel` (scripted tool calls, no API key). See the [compatibility matrix](index.md#compatibility).
+Tested with `langchain` 1.2.7 / `langchain-core` 1.2.7 (locked) and 1.7.0 / 1.9.5 (newest): a real `create_agent` agent driven by LangChain's `GenericFakeChatModel` (scripted tool calls, no API key). See the [compatibility matrix](index.md#compatibility).
 
 ---
 

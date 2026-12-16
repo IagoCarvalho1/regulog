@@ -2,7 +2,7 @@
 
 > A `PreToolUse` hook that denies a tool call unless regulog releases it, regulog's tools as an in-process MCP server, and an options preset that wires both into a [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk) session.
 
-Tested with `claude-agent-sdk` 0.1.71, at the SDK boundary: a real `ClaudeSDKClient` session in which a scripted transport plays the Claude Code CLI's side of the control protocol. The SDK's own hook registry, control-protocol handler and MCP server run; no CLI and no API key are used. Not exercised: Claude choosing a tool, and the CLI applying the `deny` decision. See the [compatibility matrix](index.md#compatibility).
+Tested with `claude-agent-sdk` 0.1.71 (locked) and 0.2.195 (newest), at the SDK boundary: a real `ClaudeSDKClient` session in which a scripted transport plays the Claude Code CLI's side of the control protocol. The SDK's own hook registry, control-protocol handler and MCP server run; no CLI and no API key are used. Not exercised: Claude choosing a tool, and the CLI applying the `deny` decision. See the [compatibility matrix](index.md#compatibility).
 
 ---
 
