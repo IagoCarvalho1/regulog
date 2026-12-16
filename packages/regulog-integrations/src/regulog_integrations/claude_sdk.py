@@ -1,99 +1,126 @@
 """Claude Agent SDK integration for regulog.
 
-Exposes regulog components as Claude Agent SDK tools and MCP server wrappers.
-Optional dependency: `pip install regulog-integrations[claude]`
+Two pieces, both built on the SDK's own APIs:
+
+* :class:`RegulogMcpServer` exposes regulog's tools to Claude as an
+  in-process SDK MCP server (``claude_agent_sdk.create_sdk_mcp_server``).
+  Its tools are named ``mcp__regulog__<tool>`` inside a session.
+* :class:`RegulogToolGuard` is a ``PreToolUse`` hook. Before a matching tool
+  runs it verifies the call with regulog and denies it, citing the rule and
+  the proof ID, unless the verdict is ``released``. Errors deny (fail closed).
+
+Optional dependency: ``pip install regulog-integrations[claude]`` (Python 3.10+).
+The plain async callables from :meth:`RegulogMcpServer.get_tools` work without
+the SDK.
 """
 
-from typing import Dict, Any, List, Optional, Callable
+import json
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from regulog_integrations.base import result_payload
-from regulog_core import ComplianceVerifier, ClientProfile
+from regulog_core import ComplianceVerifier
 from regulog_search import ZVectorSearchTool
 
+from regulog_integrations.base import ComplianceGate, format_verdict, verify_payload
+
 try:
+    from claude_agent_sdk import HookMatcher, create_sdk_mcp_server
+    from claude_agent_sdk import tool as sdk_tool
     from regulog_integrations.agent_sdk_config import RegulogAgentOptions
     CLAUDE_SDK_AVAILABLE = True
 except ImportError:
     CLAUDE_SDK_AVAILABLE = False
+    HookMatcher = None
+    create_sdk_mcp_server = None
+    sdk_tool = None
     RegulogAgentOptions = None
+
+_INSTALL_HINT = (
+    "claude-agent-sdk is not installed. Install it with: pip install regulog-integrations[claude]"
+)
+
+_PROFILE_SCHEMA = {
+    "type": "object",
+    "description": (
+        "Client facts: knowledge_score (1-5), liquid_assets, age, "
+        "risk_tolerance (low/medium/high), is_retail (bool)."
+    ),
+}
+
+_SCHEMAS: Dict[str, Dict[str, Any]] = {
+    "regulation_search": {
+        "type": "object",
+        "properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
+        "required": ["query"],
+    },
+    "compliance_verify": {
+        "type": "object",
+        "properties": {"scenario": {"type": "string"}, "client_profile": _PROFILE_SCHEMA},
+        "required": ["scenario"],
+    },
+    "grounded_response": {
+        "type": "object",
+        "properties": {"compliance_result": {"type": "object"}},
+        "required": ["compliance_result"],
+    },
+}
 
 
 def regulog_tool(func: Callable) -> Callable:
-    """Decorator that marks a function as a regulog SDK tool.
-
-    This is a lightweight wrapper that adds metadata. When the Claude Agent SDK
-    is available, it can be combined with the SDK's @tool decorator.
-    """
+    """Mark a function as a regulog tool (sets ``_is_regulog_tool``)."""
     func._is_regulog_tool = True  # type: ignore
     return func
 
 
 class RegulogMcpServer:
-    """Creates an MCP server from regulog tools for use with Claude Code.
+    """regulog's tools, as plain async callables and as an SDK MCP server.
 
-    This is a stub implementation. When the MCP SDK is available, it can be
-    wired to create a real MCP server instance.
+    ``get_tools()`` returns the callables. ``sdk_server()`` returns the
+    ``McpSdkServerConfig`` to put in ``ClaudeAgentOptions.mcp_servers``, and
+    ``allowed_tools()`` the tool names to allow in a session.
     """
 
     def __init__(
         self,
         search_tool: Optional[ZVectorSearchTool] = None,
         verifier: Optional[ComplianceVerifier] = None,
+        regulations: Optional[List[Any]] = None,
+        client_profile: Optional[Mapping[str, Any]] = None,
+        name: str = "regulog",
     ):
+        self.name = name
         self.search_tool = search_tool or ZVectorSearchTool()
         # Without regulations a verifier has nothing to check, so the default
         # one retrieves from the same search tool (and fails closed on a miss).
         self.verifier = verifier or ComplianceVerifier(search_tool=self.search_tool)
+        self.regulations = regulations
+        self.client_profile = client_profile
         self._tools: Dict[str, Callable] = {}
         self._register_tools()
 
     def _register_tools(self) -> None:
-        """Register regulog tools as MCP-compatible callables."""
+        """Register regulog tools as async callables."""
 
         @regulog_tool
         async def regulation_search(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
             """Search for relevant financial regulations."""
             results = await self.search_tool.search(query, top_k=top_k)
             return [
-                {
-                    "id": r.id,
-                    "title": r.title,
-                    "text": r.text,
-                    "authority": r.authority,
-                }
+                {"id": r.id, "title": r.title, "text": r.text, "authority": r.authority}
                 for r in results
             ]
 
         @regulog_tool
-        async def compliance_verify(scenario: str, client_profile: Dict[str, Any]) -> Dict[str, Any]:
-            """Verify compliance for an investment scenario."""
-            profile = ClientProfile(
-                knowledge_score=client_profile.get("knowledge_score", 3),
-                liquid_assets=client_profile.get("liquid_assets", 0),
-                age=client_profile.get("age", 35),
-                risk_tolerance=client_profile.get("risk_tolerance", "medium"),
-                is_retail=client_profile.get("is_retail", True),
-            )
-            result = await self.verifier.verify(scenario=scenario, client_profile=profile)
-            return result_payload(result)
+        async def compliance_verify(
+            scenario: str, client_profile: Optional[Dict[str, Any]] = None,
+        ) -> Dict[str, Any]:
+            """Verify a proposed investment action. Act only if 'compliant' is true."""
+            profile = self.client_profile if self.client_profile is not None else client_profile
+            return await verify_payload(self.verifier, scenario, profile, self.regulations)
 
         @regulog_tool
         async def grounded_response(compliance_result: Dict[str, Any]) -> str:
-            """Generate a client-facing response grounded in proof elements."""
-            lines = []
-            if compliance_result.get("compliant"):
-                lines.append("This investment appears compliant based on current regulations.")
-            elif compliance_result.get("verdict") == "escalated":
-                lines.append("I cannot recommend this yet: it needs review by a person.")
-                for reason in compliance_result.get("escalation_reasons", []):
-                    lines.append(f"  - {reason}")
-            else:
-                lines.append("I cannot recommend this investment.")
-                for v in compliance_result.get("violations", []):
-                    cited = v.get("regulation_ids") or compliance_result.get("regulations_cited") or ["REGULATION"]
-                    lines.append(f"[{', '.join(cited)}] {v['message']}")
-            lines.append(f"Proof ID: {compliance_result.get('proof_id', 'N/A')}")
-            return "\n".join(lines)
+            """Render a compliance result as text citing regulation IDs and the proof ID."""
+            return format_verdict(compliance_result)
 
         self._tools = {
             "regulation_search": regulation_search,
@@ -105,9 +132,112 @@ class RegulogMcpServer:
         """Return registered tool callables."""
         return self._tools.copy()
 
+    def sdk_tools(self) -> List[Any]:
+        """The tools as ``claude_agent_sdk.SdkMcpTool`` objects."""
+        if not CLAUDE_SDK_AVAILABLE:
+            raise ImportError(_INSTALL_HINT)
+        out = []
+        for tool_name, fn in self._tools.items():
+
+            async def handler(args: Dict[str, Any], _fn: Callable = fn) -> Dict[str, Any]:
+                try:
+                    result = await _fn(**args)
+                except Exception as exc:
+                    return {
+                        "content": [{"type": "text", "text": f"regulog error: {exc}"}],
+                        "is_error": True,
+                    }
+                text = result if isinstance(result, str) else json.dumps(result, default=str)
+                return {"content": [{"type": "text", "text": text}]}
+
+            out.append(sdk_tool(tool_name, fn.__doc__ or tool_name, _SCHEMAS[tool_name])(handler))
+        return out
+
+    def sdk_server(self) -> Any:
+        """An in-process MCP server for ``ClaudeAgentOptions(mcp_servers={name: ...})``."""
+        if not CLAUDE_SDK_AVAILABLE:
+            raise ImportError(_INSTALL_HINT)
+        return create_sdk_mcp_server(name=self.name, tools=self.sdk_tools())
+
+    def allowed_tools(self) -> List[str]:
+        """Session tool names, e.g. ``mcp__regulog__compliance_verify``."""
+        return [f"mcp__{self.name}__{t}" for t in self._tools]
+
+
+class RegulogToolGuard:
+    """A Claude Agent SDK ``PreToolUse`` hook that gates tool calls with regulog.
+
+    ``matcher`` selects the guarded tools (SDK matcher syntax, for example
+    ``"mcp__broker__place_order"`` or ``"Bash|Write"``). ``describe(tool_name,
+    tool_input)`` returns the scenario to verify; by default it is the input's
+    ``scenario`` field, or the tool name and JSON input. The client profile is
+    the gate's pinned profile, else the input's ``client_profile``.
+
+    The hook denies the call (``permissionDecision: "deny"``) with the regulog
+    verdict text, which cites the regulation IDs and the proof ID, unless the
+    verdict is ``released``. An exception in ``describe`` or in the verifier
+    denies the call. A released call gets no permission decision, so the
+    session's normal permission rules still apply; the proof ID is passed back
+    as ``additionalContext``.
+    """
+
+    def __init__(
+        self,
+        gate: Optional[ComplianceGate] = None,
+        matcher: Optional[str] = None,
+        describe: Optional[Callable[[str, Dict[str, Any]], str]] = None,
+    ):
+        self.gate = gate or ComplianceGate()
+        self.matcher = matcher
+        self.describe = describe
+
+    def _scenario(self, tool_name: str, tool_input: Dict[str, Any]) -> str:
+        if self.describe is not None:
+            return self.describe(tool_name, tool_input)
+        if isinstance(tool_input.get("scenario"), str):
+            return tool_input["scenario"]
+        return f"{tool_name}({json.dumps(tool_input, sort_keys=True, default=str)})"
+
+    async def __call__(
+        self, input_data: Dict[str, Any], tool_use_id: Optional[str], context: Any,
+    ) -> Dict[str, Any]:
+        if input_data.get("hook_event_name") not in (None, "PreToolUse"):
+            return {}
+        tool_name = str(input_data.get("tool_name", ""))
+        tool_input = input_data.get("tool_input") or {}
+        try:
+            scenario = self._scenario(tool_name, tool_input)
+            profile = tool_input.get("client_profile") if isinstance(tool_input, dict) else None
+            payload = await self.gate.acheck(scenario, profile)
+        except Exception as exc:  # fail closed
+            payload = {"compliant": False, "verdict": "escalated", "violations": [],
+                       "escalation_reasons": [f"regulog guard error: {exc}"], "proof_id": None}
+        if payload.get("compliant") and payload.get("verdict") == "released":
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "additionalContext": f"regulog released {tool_name}. Proof ID: {payload['proof_id']}",
+            }}
+        return {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": format_verdict(payload),
+        }}
+
+    def hook_matcher(self) -> Any:
+        """A ``HookMatcher`` for ``ClaudeAgentOptions(hooks={"PreToolUse": [...]})``."""
+        if not CLAUDE_SDK_AVAILABLE:
+            raise ImportError(_INSTALL_HINT)
+        return HookMatcher(matcher=self.matcher, hooks=[self])
+
+    def hooks(self) -> Dict[str, List[Any]]:
+        """The ``hooks`` mapping for ``ClaudeAgentOptions``."""
+        return {"PreToolUse": [self.hook_matcher()]}
+
 
 __all__ = [
+    "ComplianceGate",
     "RegulogAgentOptions",
-    "regulog_tool",
     "RegulogMcpServer",
+    "RegulogToolGuard",
+    "regulog_tool",
 ]
