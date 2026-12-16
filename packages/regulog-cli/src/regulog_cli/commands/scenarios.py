@@ -17,6 +17,7 @@ import typer
 from rich.table import Table
 
 from regulog_cli.shared import (
+    JSON_OPTION,
     EXIT_INVALID_INPUT,
     exit_with,
     print_json,
@@ -29,9 +30,9 @@ app = typer.Typer(name="scenarios", help="Run scenario suites.", no_args_is_help
 
 
 @app.command("list")
-def list_suites(ctx: typer.Context) -> None:
+def list_suites(ctx: typer.Context, json_flag: bool = JSON_OPTION) -> None:
     """List every registered scenario suite."""
-    json_output = bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
+    json_output = json_flag or bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
     suites = discover_scenario_suites()
     payload = {"count": len(suites), "suites": sorted(suites.keys())}
     if json_output:
@@ -90,10 +91,11 @@ def _run_one(scenario: Dict[str, Any]) -> Dict[str, Any]:
 @app.command("run")
 def run(
     ctx: typer.Context,
+    json_flag: bool = JSON_OPTION,
     suite: Optional[str] = typer.Option(None, "--suite", help="Suite id (omit to run all)."),
 ) -> None:
     """Invoke a suite's factory and run each scenario through ComplianceVerifier."""
-    json_output = bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
+    json_output = json_flag or bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
     suites = discover_scenario_suites()
     if suite is not None:
         if suite not in suites:

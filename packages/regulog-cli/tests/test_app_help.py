@@ -19,6 +19,10 @@ _EXPECTED = (
     "init",
     "doctor",
     "version",
+    "demo",
+    "guide",
+    "samples",
+    "ui",
 )
 
 

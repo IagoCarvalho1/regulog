@@ -12,6 +12,7 @@ import json
 import sys
 from typing import Any, NoReturn, Optional
 
+import typer
 from rich.console import Console
 
 # ---------------------------------------------------------------------------
@@ -22,6 +23,10 @@ EXIT_OK: int = 0
 EXIT_NON_COMPLIANT: int = 1
 EXIT_INVALID_INPUT: int = 2
 EXIT_CAPABILITY_MISSING: int = 3
+
+
+#: The per-command ``--json`` flag (same effect as the global ``regulog --json``).
+JSON_OPTION = typer.Option(False, "--json", help="Emit JSON (same as the global --json).")
 
 
 # ---------------------------------------------------------------------------
@@ -80,6 +85,7 @@ def exit_with(code: int, message: Optional[str] = None) -> NoReturn:
 
 
 __all__ = [
+    "JSON_OPTION",
     "EXIT_OK",
     "EXIT_NON_COMPLIANT",
     "EXIT_INVALID_INPUT",

@@ -24,6 +24,7 @@ import typer
 from rich.table import Table
 
 from regulog_cli.shared import (
+    JSON_OPTION,
     EXIT_INVALID_INPUT,
     EXIT_CAPABILITY_MISSING,
     exit_with,
@@ -59,11 +60,12 @@ def _collect_regulations(directory: Path) -> List[Dict[str, Any]]:
 @app.command("pack")
 def pack(
     ctx: typer.Context,
+    json_flag: bool = JSON_OPTION,
     directory: Path = typer.Argument(..., exists=True, file_okay=False, dir_okay=True),
     out: Path = typer.Option(..., "--out", help="Output path for the .tar.gz archive."),
 ) -> None:
     """Bundle a directory of regulation JSONs into a versioned pack."""
-    json_output = bool(_settings(ctx) and _settings(ctx).json_output)
+    json_output = json_flag or bool(_settings(ctx) and _settings(ctx).json_output)
     regulations = _collect_regulations(directory)
     if not regulations:
         exit_with(
@@ -130,11 +132,12 @@ def _load_cryptography() -> Any:
 @app.command("sign")
 def sign(
     ctx: typer.Context,
+    json_flag: bool = JSON_OPTION,
     pack_path: Path = typer.Argument(..., exists=True, readable=True),
     key: Path = typer.Option(..., "--key", exists=True, readable=True),
 ) -> None:
     """Produce a detached RSA-PSS signature alongside the pack."""
-    json_output = bool(_settings(ctx) and _settings(ctx).json_output)
+    json_output = json_flag or bool(_settings(ctx) and _settings(ctx).json_output)
     _load_cryptography()
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
@@ -186,6 +189,7 @@ def _read_regulations(pack_path: Path) -> List[Dict[str, Any]]:
 @app.command("verify")
 def verify(
     ctx: typer.Context,
+    json_flag: bool = JSON_OPTION,
     pack_path: Path = typer.Argument(..., exists=True, readable=True),
     public_key: Optional[Path] = typer.Option(
         None,
@@ -194,7 +198,7 @@ def verify(
     ),
 ) -> None:
     """Verify the content hash; if a ``.sig`` is present, verify it too."""
-    json_output = bool(_settings(ctx) and _settings(ctx).json_output)
+    json_output = json_flag or bool(_settings(ctx) and _settings(ctx).json_output)
     from regulog_core import content_hash_rule_pack
 
     try:
@@ -259,10 +263,11 @@ def verify(
 @app.command("show")
 def show(
     ctx: typer.Context,
+    json_flag: bool = JSON_OPTION,
     pack_id: str = typer.Argument(..., help="Identifier of an installed rule pack."),
 ) -> None:
     """Show metadata of an installed pack via the entry-point group."""
-    json_output = bool(_settings(ctx) and _settings(ctx).json_output)
+    json_output = json_flag or bool(_settings(ctx) and _settings(ctx).json_output)
     from regulog_core import discover_rule_packs
 
     factories = discover_rule_packs()
@@ -298,9 +303,9 @@ def show(
 
 
 @app.command("list")
-def list_packs(ctx: typer.Context) -> None:
+def list_packs(ctx: typer.Context, json_flag: bool = JSON_OPTION) -> None:
     """List every installed rule pack."""
-    json_output = bool(_settings(ctx) and _settings(ctx).json_output)
+    json_output = json_flag or bool(_settings(ctx) and _settings(ctx).json_output)
     from regulog_core import discover_rule_packs
 
     factories = discover_rule_packs()

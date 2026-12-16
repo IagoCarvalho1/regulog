@@ -120,6 +120,17 @@ def verify(
         "--rules-file",
         help="Path to a JSON file with a list of regulations.",
     ),
+    sample: Optional[str] = typer.Option(
+        None,
+        "--sample",
+        help="Check against a bundled sample pack: crypto-promotions | suitability | "
+             "fca-conduct (illustrative paraphrases, see `regulog samples`).",
+    ),
+    example: Optional[str] = typer.Option(
+        None,
+        "--example",
+        help="Run a ready-made scenario by id (see `regulog samples`).",
+    ),
     top_k: int = typer.Option(5, "--top-k", help="Top-K hint when a search tool is wired."),
     domain: str = typer.Option("financial_services", "--domain"),
     json_flag: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
@@ -139,6 +150,13 @@ def verify(
         client_profile = _coerce_client(client_payload)
     except (json.JSONDecodeError, ValueError, OSError) as exc:
         exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
+
+    if sample or example:
+        if rules_pack or rules_file:
+            exit_with(EXIT_INVALID_INPUT,
+                      "[red]error[/red]: --sample/--example cannot be combined with rules")
+        _verify_sample(sample, example, scenario, client_payload, json_output, persist)
+        return
 
     if not scenario:
         if isinstance(promotion_payload, dict):
@@ -192,6 +210,55 @@ def verify(
         _render_result(result_dict)
 
     if not result_dict.get("compliant", False):
+        raise typer.Exit(EXIT_NON_COMPLIANT)
+
+
+def _verify_sample(
+    pack_id: Optional[str],
+    example: Optional[str],
+    text: Optional[str],
+    client_payload: Any,
+    json_output: bool,
+    persist: Optional[Path],
+) -> None:
+    from regulog_core import samples, write_proof
+    from regulog_core.samples.tour import MissingCapability, run_request
+
+    try:
+        sc = samples.get_scenario(example) if example else None
+        pack_id = pack_id or (sc.pack_id if sc else None)
+        text = text if text is not None else (sc.text if sc else None)
+        if not text:
+            raise ValueError("--scenario TEXT is required with --sample")
+        profile = client_payload if client_payload is not None else (
+            sc.client_profile if sc else {})
+        if not isinstance(profile, dict):
+            raise ValueError("client profile must be a JSON object")
+        out = run_request(
+            str(pack_id), text, profile,
+            stale_audit=bool(sc and sc.stale_audit),
+            retrieval=sc.retrieval if sc else "all",
+            top_k=sc.top_k if sc else 5,
+            scenario=sc,
+        )
+    except KeyError as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc.args[0]}")
+    except (ValueError, TypeError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: {exc}")
+    except MissingCapability as exc:
+        from regulog_cli.shared import EXIT_CAPABILITY_MISSING
+
+        exit_with(EXIT_CAPABILITY_MISSING, f"[red]error[/red]: {exc}")
+
+    result = out["result"]
+    if persist is not None:
+        write_proof(out["record"], persist)
+    if json_output:
+        print_json(result)
+    else:
+        _render_result(result)
+        print_rich(f"[dim]{samples.DISCLAIMER}[/]")
+    if not result.get("compliant", False):
         raise typer.Exit(EXIT_NON_COMPLIANT)
 
 

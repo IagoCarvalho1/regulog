@@ -67,6 +67,12 @@ def replay(
     inputs = record.get("inputs", {}) if isinstance(record, dict) else {}
     original = record.get("verdict", {}) if isinstance(record, dict) else {}
 
+    from regulog_core import samples
+
+    if inputs.get("kind") == samples.RECORD_KIND:
+        _replay_sample(record, json_output)
+        return
+
     client_payload = inputs.get("client") or {}
     if isinstance(client_payload, dict):
         client_profile = ClientProfile(**client_payload)
@@ -131,6 +137,37 @@ def replay(
             print_rich(dt)
 
     if not matches:
+        raise typer.Exit(EXIT_NON_COMPLIANT)
+
+
+def _replay_sample(record: Dict[str, Any], json_output: bool) -> None:
+    """Replay a record written by ``regulog demo``, ``verify --sample`` or the UI."""
+    from regulog_core import samples
+
+    try:
+        report = samples.replay(record)
+    except (KeyError, ValueError, TypeError) as exc:
+        exit_with(EXIT_INVALID_INPUT, f"[red]error[/red]: cannot replay: {exc}")
+    payload = {
+        "proof_id": report["proof_id"],
+        "matches": report["reproduced"],
+        "digests_match": report["digests_match"],
+        "verdict_matches": report["verdict_matches"],
+        "original_verdict": report["stored"].get("verdict"),
+        "replay_verdict": report["recomputed"].get("verdict"),
+        "diff": {k: {"original": report["stored"].get(k), "replay": report["recomputed"].get(k)}
+                 for k in report["differences"]},
+    }
+    if json_output:
+        print_json(payload)
+    else:
+        table = Table(title="regulog replay", show_header=True, header_style="bold")
+        table.add_column("field")
+        table.add_column("value")
+        for k in ("proof_id", "matches", "digests_match", "original_verdict", "replay_verdict"):
+            table.add_row(k, str(payload[k]))
+        print_rich(table)
+    if not payload["matches"]:
         raise typer.Exit(EXIT_NON_COMPLIANT)
 
 

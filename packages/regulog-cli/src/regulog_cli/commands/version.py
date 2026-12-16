@@ -9,7 +9,7 @@ import typer
 from rich.table import Table
 
 from regulog_cli import __version__
-from regulog_cli.shared import print_json, print_rich, try_import
+from regulog_cli.shared import JSON_OPTION, print_json, print_rich, try_import
 
 
 _WORKSPACE_MEMBERS = (
@@ -29,10 +29,10 @@ def _module_version(name: str) -> str:
     return getattr(mod, "__version__", "(unknown)")
 
 
-def version(ctx: typer.Context) -> None:
+def version(ctx: typer.Context, json_flag: bool = JSON_OPTION) -> None:
     """Print regulog-cli + every importable workspace member version."""
     settings = ctx.obj.get("settings") if ctx.obj else None
-    json_output = bool(settings and settings.json_output)
+    json_output = json_flag or bool(settings and settings.json_output)
 
     payload = {
         "regulog_cli": __version__,

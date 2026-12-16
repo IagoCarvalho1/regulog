@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 import typer
 from rich.table import Table
 
-from regulog_cli.shared import print_json, print_rich, try_import
+from regulog_cli.shared import JSON_OPTION, print_json, print_rich, try_import
 from regulog_cli.shared.discovery import discover_scenario_suites
 
 
@@ -27,10 +27,10 @@ def _binary_status(name: str) -> str:
     return found if found else "(not on PATH)"
 
 
-def doctor(ctx: typer.Context) -> None:
+def doctor(ctx: typer.Context, json_flag: bool = JSON_OPTION) -> None:
     """Print a Rich health-check table summarising the local regulog install."""
     settings = ctx.obj.get("settings") if ctx.obj else None
-    json_output = bool(settings and settings.json_output)
+    json_output = json_flag or bool(settings and settings.json_output)
 
     workspace: Dict[str, Dict[str, Any]] = {}
     for name in _WORKSPACE_MEMBERS:

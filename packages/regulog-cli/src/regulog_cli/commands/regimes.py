@@ -13,6 +13,7 @@ import typer
 from rich.table import Table
 
 from regulog_cli.shared import (
+    JSON_OPTION,
     EXIT_INVALID_INPUT,
     exit_with,
     print_json,
@@ -60,9 +61,9 @@ def _all_regimes() -> Dict[str, List[Dict[str, Any]]]:
 
 
 @app.command("list")
-def list_regimes(ctx: typer.Context) -> None:
+def list_regimes(ctx: typer.Context, json_flag: bool = JSON_OPTION) -> None:
     """List jurisdictions known via installed rule packs."""
-    json_output = bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
+    json_output = json_flag or bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
     regimes = _all_regimes()
     payload = {
         "count": len(regimes),
@@ -89,10 +90,11 @@ def list_regimes(ctx: typer.Context) -> None:
 @app.command("info")
 def info(
     ctx: typer.Context,
+    json_flag: bool = JSON_OPTION,
     regime: str = typer.Argument(..., help="Regime name, e.g. 'UK', 'EU'."),
 ) -> None:
     """Show packs and rule lists for a single regime."""
-    json_output = bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
+    json_output = json_flag or bool(ctx.obj and ctx.obj.get("settings") and ctx.obj["settings"].json_output)
     regimes = _all_regimes()
     if regime not in regimes:
         exit_with(

@@ -9,6 +9,7 @@ from regulog_cli.shared.output import (
     EXIT_INVALID_INPUT,
     EXIT_NON_COMPLIANT,
     EXIT_OK,
+    JSON_OPTION,
     exit_with,
     print_json,
     print_rich,
@@ -16,6 +17,7 @@ from regulog_cli.shared.output import (
 )
 
 __all__ = [
+    "JSON_OPTION",
     "EXIT_OK",
     "EXIT_NON_COMPLIANT",
     "EXIT_INVALID_INPUT",

@@ -14,7 +14,9 @@ from typing import Optional
 import typer
 
 from regulog_cli.commands import (
+    demo as demo_cmd,
     doctor as doctor_cmd,
+    guide as guide_cmd,
     init as init_cmd,
     process as process_cmd,
     quality as quality_cmd,
@@ -23,6 +25,7 @@ from regulog_cli.commands import (
     rules as rules_cmd,
     scenarios as scenarios_cmd,
     verify as verify_cmd,
+    ui as ui_cmd,
     version as version_cmd,
 )
 from regulog_cli.commands import index as index_cmd
@@ -32,11 +35,36 @@ from regulog_cli.shared import configure_logging
 
 app = typer.Typer(
     name="regulog",
-    help="regulog — compliance verification for AI agents.",
-    no_args_is_help=True,
+    help=(
+        "regulog: compliance checks inside finance AI agents. A proposed action is "
+        "checked against Datalog rules and released, blocked or escalated, with the rule "
+        "that fired, a derivation and a replayable proof record.\n\n"
+        "Start with `regulog demo` (offline, no API keys). Coding agents: `regulog guide`."
+    ),
+    invoke_without_command=True,
     add_completion=False,
     rich_markup_mode="rich",
 )
+
+
+OVERVIEW = """[bold]regulog[/] · compliance checks inside finance AI agents
+
+A proposed action (a promotion, a recommendation, an order) is checked against
+Datalog rules before it happens: [green]released[/], [red]blocked[/] with the rule that fired,
+or [yellow]escalated[/] when regulog cannot vouch for it. Every verdict comes with a
+derivation, an audit trail and a replayable proof record.
+
+[bold]Try it[/] (offline, no API keys):
+  [bold #b79b52]$[/] regulog demo          a tour: block, release, replay, gate an agent, fail closed
+  [bold #b79b52]$[/] regulog ui            the same in your browser on 127.0.0.1
+  [bold #b79b52]$[/] regulog samples       sample rule packs and ready-made scenarios
+  [bold #b79b52]$[/] regulog verify --example promotion-blocked
+
+[bold]For coding agents[/]: [bold #b79b52]regulog guide[/] (or [bold]regulog guide --json[/]) prints the
+commands, the verdict JSON shape and the exit codes.
+
+All commands: [bold]regulog --help[/]. Sample rules are illustrative paraphrases,
+not legal advice."""
 
 
 @app.callback()
@@ -87,12 +115,30 @@ def _root(
     ctx.ensure_object(dict)
     ctx.obj["settings"] = settings
 
+    if ctx.invoked_subcommand is None:
+        from regulog_cli.shared import print_rich
+
+        print_rich(OVERVIEW)
+        raise typer.Exit(0)
+
 
 # ---------------------------------------------------------------------------
 # Direct subcommands
 # ---------------------------------------------------------------------------
 
-app.command("verify", help="Run a one-shot compliance verification.")(verify_cmd.verify)
+app.command("demo", help="Offline tour, no API keys: block, release, replay, a gated agent.")(
+    demo_cmd.demo
+)
+app.command("guide", help="Concise usage for coding agents: commands, verdict JSON, exit codes.")(
+    guide_cmd.guide
+)
+app.command("verify", help="Check a request against rules; exit 0 released, 1 not released.")(
+    verify_cmd.verify
+)
+app.command("samples", help="List the bundled sample rule packs and scenarios.")(
+    ui_cmd.samples_cmd
+)
+app.command("ui", help="Start the local web UI on 127.0.0.1 and open the browser.")(ui_cmd.ui)
 app.command("process", help="Process a regulatory PDF into a regulog rule set.")(
     process_cmd.process
 )
