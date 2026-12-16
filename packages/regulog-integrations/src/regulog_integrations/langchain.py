@@ -7,6 +7,7 @@ Optional dependency: `pip install regulog-integrations[langchain]`
 from typing import Dict, Any, List, Optional
 
 from regulog_integrations.base import BaseRegulogTool  # noqa: F401  (re-exported for parity)
+from regulog_integrations.base import result_payload
 from regulog_core import ComplianceVerifier, ClientProfile, PythonDatalogBackend, Fact, Rule  # noqa: F401
 from regulog_search import ZVectorSearchTool
 
@@ -32,7 +33,9 @@ class RegulogComplianceTool(BaseTool if LANGCHAIN_AVAILABLE else object):
     description: str = (
         "Verify whether an investment scenario is compliant with regulations. "
         "Input should include 'scenario' (str) and optionally 'client_profile' (dict) "
-        "with keys: knowledge_score, liquid_assets, age, risk_tolerance, is_retail."
+        "with keys: knowledge_score, liquid_assets, age, risk_tolerance, is_retail, "
+        "and 'regulations' (list of {id, text}) to check against. Act only if the "
+        "result's 'compliant' is true; 'verdict' is released, blocked or escalated."
     )
 
     def __init__(self, verifier: Optional[ComplianceVerifier] = None):
@@ -51,21 +54,31 @@ class RegulogComplianceTool(BaseTool if LANGCHAIN_AVAILABLE else object):
             risk_tolerance=profile_data.get("risk_tolerance", "medium"),
             is_retail=profile_data.get("is_retail", True),
         )
-        result = await self._verifier.verify(scenario=scenario, client_profile=profile)
-        return {
-            "compliant": result.compliant,
-            "violations": result.violations,
-            "regulations_cited": result.regulations_cited,
-            "proof_id": result.proof_id,
-        }
+        result = await self._verifier.verify(
+            scenario=scenario,
+            client_profile=profile,
+            regulations=kwargs.get("regulations"),
+        )
+        return result_payload(result)
 
     def _run(self, **kwargs: Any) -> Dict[str, Any]:
         import asyncio
         return asyncio.run(self._arun(**kwargs))
 
-    async def run(self, scenario: str, client_profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Convenience async entry point."""
-        return await self._arun(scenario=scenario, client_profile=(client_profile or {}))
+    async def run(
+        self,
+        scenario: str,
+        client_profile: Optional[Dict[str, Any]] = None,
+        regulations: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Convenience async entry point.
+
+        Pass the ``regulations`` to check. Without them the verifier has no
+        rules and the verdict is ``escalated`` (it fails closed).
+        """
+        return await self._arun(
+            scenario=scenario, client_profile=(client_profile or {}), regulations=regulations,
+        )
 
 
 class RegulogRegulationRetriever(BaseTool if LANGCHAIN_AVAILABLE else object):
@@ -181,12 +194,19 @@ class RegulogComplianceChain:
         regulations = await self.retriever.run(query=scenario, top_k=5)
 
         # Step 2: Verify compliance
-        result = await self.verifier.run(scenario=scenario, client_profile=client_profile)
+        result = await self.verifier.run(
+            scenario=scenario, client_profile=client_profile, regulations=regulations,
+        )
+        result["regulations_retrieved"] = [r["id"] for r in regulations]
 
         # Step 3: Format response
         response_lines = []
         if result["compliant"]:
             response_lines.append("This investment appears compliant.")
+        elif result.get("verdict") == "escalated":
+            response_lines.append("I cannot recommend this yet: it needs review by a person.")
+            for reason in result.get("escalation_reasons") or []:
+                response_lines.append(f"  - {reason}")
         else:
             response_lines.append("I cannot recommend this investment.")
             for v in result["violations"]:

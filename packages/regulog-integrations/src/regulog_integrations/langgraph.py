@@ -9,6 +9,8 @@ from typing import Dict, Any, List, Optional, TypedDict
 from regulog_core import ComplianceVerifier, ClientProfile
 from regulog_search import ZVectorSearchTool
 
+from regulog_integrations.base import result_payload
+
 try:
     from langgraph.graph import StateGraph, END
     LANGGRAPH_AVAILABLE = True
@@ -78,12 +80,11 @@ class ComplianceGraphBuilder:
                 client_profile=profile,
                 regulations=state.get("regulations"),
             )
-            state["compliance_result"] = {
-                "compliant": result.compliant,
-                "violations": result.violations,
-                "regulations_cited": result.regulations_cited,
-                "proof_id": result.proof_id,
-            }
+            payload = result_payload(result)
+            # The verifier was handed the retrieved regulations directly, so
+            # record here which ones retrieval returned (issue #1).
+            payload["regulations_retrieved"] = [r["id"] for r in state.get("regulations") or []]
+            state["compliance_result"] = payload
             return state
 
         def response_format_node(state: ComplianceState) -> ComplianceState:
@@ -92,6 +93,10 @@ class ComplianceGraphBuilder:
             lines = []
             if result["compliant"]:
                 lines.append("This investment appears compliant based on current regulations.")
+            elif result.get("verdict") == "escalated":
+                lines.append("I cannot recommend this yet: it needs review by a person.")
+                for reason in result.get("escalation_reasons") or []:
+                    lines.append(f"  - {reason}")
             else:
                 lines.append("I cannot recommend this investment.")
                 for v in result["violations"]:

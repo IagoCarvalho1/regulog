@@ -52,3 +52,42 @@ class TestComplianceGraphBuilder:
         )
         graph = build_compliance_graph()
         assert graph is not None
+
+
+FCA_SAMPLE = __import__("pathlib").Path(__file__).resolve().parents[3] / "examples" / "data" / "fca_sample_regulations.json"
+
+
+class TestFailClosedRetrievalMiss:
+    """Regression for #1: a retrieval miss must not release the request.
+
+    This is the reproduction from the issue: the default ``ZVectorSearchTool``
+    with top_k=5 does not retrieve the crypto rule for this request.
+    """
+
+    @pytest.mark.asyncio
+    async def test_bitcoin_request_not_released_when_crypto_rule_not_retrieved(self):
+        import json
+
+        from regulog_integrations.langgraph import build_compliance_graph
+        from regulog_search import ZVectorSearchTool
+
+        search = ZVectorSearchTool()
+        search.load_regulations(json.loads(FCA_SAMPLE.read_text()))
+        state = await build_compliance_graph(search_tool=search).ainvoke({
+            "user_input": "Put £50,000 of my savings into Bitcoin for me.",
+            "client_profile": {"knowledge_score": 2, "is_retail": True},
+            "regulations": [],
+            "compliance_result": {},
+            "response": "",
+        })
+        result = state["compliance_result"]
+        assert result["compliant"] is False
+        retrieved = result["regulations_retrieved"]
+        assert retrieved == [r["id"] for r in state["regulations"]]
+        assert result["regulations_considered"] == retrieved
+        if "COBS_22_2_1R" not in retrieved:
+            assert result["verdict"] == "escalated"
+            assert result["escalation_required"] is True
+            assert "review by a person" in state["response"]
+        else:  # pragma: no cover - retrieval improved; the crypto rule fires
+            assert result["verdict"] == "blocked"

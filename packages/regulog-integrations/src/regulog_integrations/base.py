@@ -5,6 +5,27 @@ from typing import Dict, Any
 import asyncio
 
 
+def result_payload(result: Any) -> Dict[str, Any]:
+    """The dict every adapter returns for a ``ComplianceResult``.
+
+    ``compliant`` is ``False`` for both ``blocked`` and ``escalated``
+    verdicts: an agent must not act unless ``compliant`` is ``True``.
+    """
+    return {
+        "compliant": result.compliant,
+        "verdict": getattr(result, "verdict", ""),
+        "violations": result.violations,
+        "regulations_cited": result.regulations_cited,
+        "regulations_considered": getattr(result, "regulations_considered", []),
+        "regulations_retrieved": getattr(result, "regulations_retrieved", []),
+        "escalation_required": getattr(result, "escalation_required", False),
+        "escalation_reasons": getattr(result, "escalation_reasons", []),
+        "engines_run": getattr(result, "engines_run", []),
+        "engines_consistent": getattr(result, "engines_consistent", None),
+        "proof_id": result.proof_id,
+    }
+
+
 class BaseRegulogTool(ABC):
     """Wraps any regulog component as a callable tool.
 

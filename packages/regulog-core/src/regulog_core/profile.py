@@ -7,8 +7,8 @@ them as the canonical wire shapes.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, List, Optional
 
 
 @dataclass
@@ -27,30 +27,69 @@ class ClientProfile:
     is_retail: bool = True
 
 
+#: Version tag of the JSON shape produced by :meth:`ComplianceResult.to_dict`.
+VERDICT_SCHEMA = "regulog.verdict/v1"
+
+#: The values ``ComplianceResult.verdict`` can take.
+VERDICTS = ("released", "blocked", "escalated", "refused")
+
+
 @dataclass
 class ComplianceResult:
-    """The verdict + evidence for a single verification.
+    """The verdict and its evidence for a single verification.
 
-    ``compliant`` is the binary verdict; ``violations`` is the list of
-    violation dicts emitted by the Datalog backend; ``regulations_cited``
-    is the deduplicated list of regulation IDs whose rules either fired or
-    were considered. ``proof_id`` is the stable identifier callers store
-    alongside the promotion record.
+    ``compliant`` is the binary verdict; ``verdict`` says what the gate does:
 
-    ``engines_consistent`` is reserved for dual-engine deployments — the
-    in-process default sets it to ``True`` because only one engine ran.
-    Production wiring (with Soufflé + Squirrel) updates it to reflect the
-    actual consensus check.
+    * ``released``  no violation, and the rule set covered the request;
+    * ``blocked``   at least one rule fired (see ``violations``);
+    * ``escalated`` no rule fired, but the verifier cannot vouch for the
+      request (no rules evaluated, or no rule covering the product), so a
+      human must review it. ``compliant`` is ``False``: the gate fails closed;
+    * ``refused``   two engines ran and disagreed.
+
+    Regulation IDs are reported at three levels:
+
+    * ``regulations_retrieved``  returned by retrieval (empty when the caller
+      passed regulations directly);
+    * ``regulations_considered`` evaluated by the rule engine;
+    * ``regulations_cited``      behind a rule that fired. Each violation
+      carries its own ``regulation_ids``.
+
+    ``engines_run`` lists the engines that evaluated the request.
+    ``engines_consistent`` is ``True``/``False`` only when two or more
+    engines ran; with a single engine it is ``None`` (nothing to agree with).
     """
 
     compliant: bool
+    verdict: str = ""
     violations: List[Dict[str, Any]] = field(default_factory=list)
     principle_assessments: List[Any] = field(default_factory=list)
     escalation_required: bool = False
+    escalation_reasons: List[str] = field(default_factory=list)
     regulations_cited: List[str] = field(default_factory=list)
+    regulations_considered: List[str] = field(default_factory=list)
+    regulations_retrieved: List[str] = field(default_factory=list)
+    derivation_steps: List[Dict[str, Any]] = field(default_factory=list)
+    audit_trail: List[str] = field(default_factory=list)
+    engines_run: List[str] = field(default_factory=list)
+    engines_consistent: Optional[bool] = None
     proof_id: str = ""
-    engines_consistent: bool = True
     verification_time_ms: int = 0
 
+    def __post_init__(self) -> None:
+        if not self.verdict:
+            if self.compliant:
+                self.verdict = "released"
+            elif self.escalation_required and not self.violations:
+                self.verdict = "escalated"
+            else:
+                self.verdict = "blocked"
 
-__all__ = ["ClientProfile", "ComplianceResult"]
+    def to_dict(self) -> Dict[str, Any]:
+        """The stable JSON shape (``schema: regulog.verdict/v1``)."""
+        out: Dict[str, Any] = {"schema": VERDICT_SCHEMA}
+        out.update(asdict(self))
+        return out
+
+
+__all__ = ["ClientProfile", "ComplianceResult", "VERDICT_SCHEMA", "VERDICTS"]

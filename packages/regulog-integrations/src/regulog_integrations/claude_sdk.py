@@ -6,6 +6,7 @@ Optional dependency: `pip install regulog-integrations[claude]`
 
 from typing import Dict, Any, List, Optional, Callable
 
+from regulog_integrations.base import result_payload
 from regulog_core import ComplianceVerifier, ClientProfile
 from regulog_search import ZVectorSearchTool
 
@@ -40,7 +41,9 @@ class RegulogMcpServer:
         verifier: Optional[ComplianceVerifier] = None,
     ):
         self.search_tool = search_tool or ZVectorSearchTool()
-        self.verifier = verifier or ComplianceVerifier()
+        # Without regulations a verifier has nothing to check, so the default
+        # one retrieves from the same search tool (and fails closed on a miss).
+        self.verifier = verifier or ComplianceVerifier(search_tool=self.search_tool)
         self._tools: Dict[str, Callable] = {}
         self._register_tools()
 
@@ -72,12 +75,7 @@ class RegulogMcpServer:
                 is_retail=client_profile.get("is_retail", True),
             )
             result = await self.verifier.verify(scenario=scenario, client_profile=profile)
-            return {
-                "compliant": result.compliant,
-                "violations": result.violations,
-                "regulations_cited": result.regulations_cited,
-                "proof_id": result.proof_id,
-            }
+            return result_payload(result)
 
         @regulog_tool
         async def grounded_response(compliance_result: Dict[str, Any]) -> str:
@@ -85,10 +83,15 @@ class RegulogMcpServer:
             lines = []
             if compliance_result.get("compliant"):
                 lines.append("This investment appears compliant based on current regulations.")
+            elif compliance_result.get("verdict") == "escalated":
+                lines.append("I cannot recommend this yet: it needs review by a person.")
+                for reason in compliance_result.get("escalation_reasons", []):
+                    lines.append(f"  - {reason}")
             else:
                 lines.append("I cannot recommend this investment.")
                 for v in compliance_result.get("violations", []):
-                    lines.append(f"[{compliance_result.get('regulations_cited', ['REGULATION'])[0]}] {v['message']}")
+                    cited = v.get("regulation_ids") or compliance_result.get("regulations_cited") or ["REGULATION"]
+                    lines.append(f"[{', '.join(cited)}] {v['message']}")
             lines.append(f"Proof ID: {compliance_result.get('proof_id', 'N/A')}")
             return "\n".join(lines)
 

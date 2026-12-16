@@ -17,7 +17,7 @@ import logging
 import re
 import uuid
 from datetime import datetime
-from typing import Any, List, Optional, Protocol, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 from regulog_core.backend import PythonDatalogBackend
 from regulog_core.profile import ClientProfile, ComplianceResult
@@ -43,6 +43,19 @@ class RegulationSearchTool(Protocol):
         ...
 
 
+#: Policies for a request the rule set cannot vouch for (see
+#: :class:`ComplianceVerifier`).
+ON_NO_RELEVANT_RULE = ("escalate", "block", "allow")
+
+
+def _reg_id(reg: Any) -> str:
+    return str(reg.id if hasattr(reg, "id") else reg.get("id", ""))
+
+
+def _reg_text(reg: Any) -> str:
+    return str(reg.text if hasattr(reg, "text") else reg.get("text", ""))
+
+
 class ComplianceVerifier:
     """Framework-agnostic compliance verification engine.
 
@@ -54,20 +67,53 @@ class ComplianceVerifier:
             client_profile=ClientProfile(knowledge_score=2, is_retail=True),
             regulations=[...],   # supply directly, or wire a search_tool
         )
-        # result.compliant, result.violations, result.regulations_cited, result.proof_id
+        # result.verdict, result.violations, result.regulations_cited, result.proof_id
+
+    **Fail-closed coverage check.** The verifier only evaluates the
+    regulations it is given, so a retrieval miss must not turn into a
+    release. Before releasing, it checks that
+
+    * at least one regulation was evaluated;
+    * it recognised the product in the scenario; and
+    * for a high-risk product (crypto, leveraged), a rule specific to that
+      product was derived from the evaluated regulations.
+
+    If a check fails and no rule fired, ``on_no_relevant_rule`` decides:
+    ``"escalate"`` (default: ``compliant=False``, ``verdict="escalated"``,
+    ``escalation_required=True``), ``"block"`` (``verdict="blocked"``) or
+    ``"allow"`` (the old fail-open behaviour; the reasons are still reported
+    in ``escalation_reasons``).
     """
 
     PRODUCT_KEYWORDS = {
         "crypto": ["crypto", "bitcoin", "ethereum"],
-        "equity_fund": ["equity fund", "stock fund"],
+        "equity_fund": ["equity fund", "stock fund", "index fund"],
         "bond": ["bond", "gilts"],
         "leveraged": ["leveraged", "cfd", "spread bet"],
     }
 
     HIGH_RISK_PRODUCTS = {"crypto", "cryptocurrency", "bitcoin", "leveraged"}
 
-    def __init__(self, search_tool: Optional[RegulationSearchTool] = None) -> None:
+    #: Which derived rule (by head predicate) counts as covering a high-risk
+    #: product. ``leveraged`` has no rule template in this demo verifier, so a
+    #: leveraged product is always escalated.
+    PRODUCT_RULES = {
+        "crypto": {"violation_crypto"},
+        "leveraged": set(),
+    }
+
+    def __init__(
+        self,
+        search_tool: Optional[RegulationSearchTool] = None,
+        on_no_relevant_rule: str = "escalate",
+    ) -> None:
+        if on_no_relevant_rule not in ON_NO_RELEVANT_RULE:
+            raise ValueError(
+                f"on_no_relevant_rule must be one of {ON_NO_RELEVANT_RULE}, "
+                f"got {on_no_relevant_rule!r}"
+            )
         self.search_tool = search_tool
+        self.on_no_relevant_rule = on_no_relevant_rule
 
     async def verify(
         self,
@@ -81,13 +127,13 @@ class ComplianceVerifier:
 
         ``regulations`` may be a list of dicts or a list of objects exposing
         ``id`` and ``text`` attributes. When omitted, the verifier consults
-        the injected ``search_tool``; with no search tool configured and no
-        regulations provided, the verifier returns a vacuously-compliant
-        result against an empty rule set (callers should supply regulations
-        explicitly to get a meaningful verdict).
+        the injected ``search_tool`` and records the IDs it returned in
+        ``regulations_retrieved``. With no regulations at all the request is
+        not released: the verdict is ``escalated`` (see the class docstring).
         """
         start_time = datetime.utcnow()
 
+        retrieved: List[str] = []
         if regulations is None:
             if self.search_tool is None:
                 regulations = []
@@ -95,8 +141,10 @@ class ComplianceVerifier:
                 regulations = await self.search_tool.search(
                     query=scenario, top_k=top_k, domain=domain,
                 )
+                retrieved = [_reg_id(r) for r in regulations]
 
         result = self._run_datalog_verification(scenario, client_profile, regulations)
+        result.regulations_retrieved = retrieved
         elapsed_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
         result.verification_time_ms = elapsed_ms
         return result
@@ -143,16 +191,22 @@ class ComplianceVerifier:
             Fact("is_high_risk", ("true",) if is_high_risk else ("false",))
         )
 
-        # Regulation-derived rules — heuristic text triggers, kept identical to the
-        # legacy verifier so existing tests continue to pass byte-for-byte.
+        # Regulation-derived rules: heuristic keyword triggers on the text.
+        # ``rule_sources`` maps each rule head to the regulations it came from,
+        # so a violation can cite the regulation behind it.
+        rule_sources: Dict[str, List[str]] = {}
+
+        def _add(rule: Rule, reg_id: str) -> None:
+            backend.add_rule(rule)
+            ids = rule_sources.setdefault(rule.head.predicate, [])
+            if reg_id not in ids:
+                ids.append(reg_id)
+
         for reg in regulations:
-            if hasattr(reg, "text"):
-                reg_text = reg.text
-            else:
-                reg_text = reg.get("text", "")
-            text_lower = reg_text.lower()
+            reg_id = _reg_id(reg)
+            text_lower = _reg_text(reg).lower()
             if "suitability" in text_lower and "knowledge" in text_lower:
-                backend.add_rule(
+                _add(
                     Rule(
                         head=Fact("violation_unsuitable", ("CLIENT",)),
                         body=[
@@ -160,17 +214,21 @@ class ComplianceVerifier:
                             Fact("client_profile", ("K", "A", "AGE", "R", "T")),
                             Fact("unsuitable_for_knowledge", ("K",)),
                         ],
-                    )
+                        source=reg_id,
+                    ),
+                    reg_id,
                 )
             if "crypto" in text_lower:
-                backend.add_rule(
+                _add(
                     Rule(
                         head=Fact("violation_crypto", ("CLIENT",)),
                         body=[
                             Fact("is_high_risk", ("true",)),
                             Fact("is_retail", ("true",)),
                         ],
-                    )
+                        source=reg_id,
+                    ),
+                    reg_id,
                 )
 
         # Knowledge-threshold facts
@@ -183,21 +241,77 @@ class ComplianceVerifier:
 
         proof = backend.run()
 
-        regulations_cited: List[str] = []
+        considered: List[str] = []
         for r in regulations:
-            if hasattr(r, "id"):
-                regulations_cited.append(r.id)
-            else:
-                regulations_cited.append(r.get("id", ""))
+            rid = _reg_id(r)
+            if rid not in considered:
+                considered.append(rid)
+
+        violations: List[Dict[str, Any]] = []
+        cited: List[str] = []
+        for v in sorted(proof.violations, key=lambda v: (v["predicate"], v["args"])):
+            ids = list(rule_sources.get(v["predicate"], []))
+            violations.append({**v, "regulation_ids": ids})
+            for rid in ids:
+                if rid not in cited:
+                    cited.append(rid)
+
+        steps: List[Dict[str, Any]] = []
+        for step in proof.derivation_steps:
+            pred = str(step.get("derived", "")).split("(", 1)[0]
+            steps.append({**step, "regulation_ids": list(rule_sources.get(pred, []))})
+
+        reasons = self._coverage_gaps(product, considered, rule_sources)
+
+        compliant = not violations
+        escalation_required = False
+        verdict = "released" if compliant else "blocked"
+        if reasons and self.on_no_relevant_rule != "allow":
+            compliant = False
+            if self.on_no_relevant_rule == "escalate":
+                escalation_required = True
+                if not violations:
+                    verdict = "escalated"
+            elif not violations:
+                verdict = "blocked"
 
         return ComplianceResult(
-            compliant=len(proof.violations) == 0,
-            violations=proof.violations,
-            regulations_cited=regulations_cited,
+            compliant=compliant,
+            verdict=verdict,
+            violations=violations,
+            escalation_required=escalation_required,
+            escalation_reasons=reasons,
+            regulations_cited=cited,
+            regulations_considered=considered,
+            derivation_steps=steps,
+            engines_run=["datalog"],
+            engines_consistent=None,
             proof_id=proof_id,
-            engines_consistent=True,
             verification_time_ms=0,
         )
+
+    def _coverage_gaps(
+        self,
+        product: Optional[str],
+        considered: List[str],
+        rule_sources: Dict[str, List[str]],
+    ) -> List[str]:
+        """Reasons the evaluated rule set cannot vouch for this request."""
+        if not considered:
+            return ["no regulations were evaluated, so nothing could be checked"]
+        reasons: List[str] = []
+        if product is None:
+            reasons.append(
+                "the product in the scenario was not recognised, so no rule could apply"
+            )
+        elif product in self.HIGH_RISK_PRODUCTS:
+            covering = self.PRODUCT_RULES.get(product, set())
+            if not any(head in rule_sources for head in covering):
+                reasons.append(
+                    f"no rule specific to the high-risk product '{product}' was "
+                    "evaluated; retrieval may have missed it"
+                )
+        return reasons
 
     @classmethod
     def _extract_investment_info(cls, text: str) -> Tuple[Optional[str], Optional[int]]:
@@ -220,4 +334,4 @@ class ComplianceVerifier:
         return product, amount
 
 
-__all__ = ["ComplianceVerifier", "RegulationSearchTool"]
+__all__ = ["ComplianceVerifier", "RegulationSearchTool", "ON_NO_RELEVANT_RULE"]

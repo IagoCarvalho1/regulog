@@ -84,6 +84,8 @@ def _resolve_regulations(
 
 
 def _result_to_dict(result: Any) -> Dict[str, Any]:
+    if hasattr(result, "to_dict"):
+        return result.to_dict()
     try:
         return asdict(result)
     except TypeError:
@@ -200,11 +202,24 @@ def _render_result(result: Dict[str, Any]) -> None:
 
     compliant = result.get("compliant", False)
     escalation = result.get("escalation_required", False)
+    consistent = result.get("engines_consistent")
+    table.add_row("verdict", str(result.get("verdict", "")))
     table.add_row("compliant", "yes" if compliant else "no")
     table.add_row("escalation_required", "yes" if escalation else "no")
+    for reason in result.get("escalation_reasons") or []:
+        table.add_row("escalation_reason", reason)
     table.add_row("proof_id", str(result.get("proof_id", "")))
-    table.add_row("regulations_cited", ", ".join(result.get("regulations_cited", []) or []))
+    table.add_row("regulations_cited", ", ".join(result.get("regulations_cited", []) or []) or "-")
+    table.add_row(
+        "regulations_considered",
+        str(len(result.get("regulations_considered", []) or [])),
+    )
     table.add_row("violations", str(len(result.get("violations", []) or [])))
+    table.add_row("engines_run", ", ".join(result.get("engines_run", []) or []))
+    table.add_row(
+        "engines_consistent",
+        "n/a (one engine)" if consistent is None else ("yes" if consistent else "NO"),
+    )
     table.add_row("principle_assessments", str(len(result.get("principle_assessments", []) or [])))
     table.add_row("verification_time_ms", str(result.get("verification_time_ms", 0)))
     print_rich(table)
@@ -215,15 +230,17 @@ def _render_result(result: Dict[str, Any]) -> None:
         vt.add_column("#")
         vt.add_column("predicate")
         vt.add_column("args")
+        vt.add_column("regulation")
         for i, v in enumerate(violations, start=1):
             if isinstance(v, dict):
                 vt.add_row(
                     str(i),
                     str(v.get("predicate", "")),
                     str(v.get("args", v)),
+                    ", ".join(v.get("regulation_ids") or []),
                 )
             else:
-                vt.add_row(str(i), "(opaque)", str(v))
+                vt.add_row(str(i), "(opaque)", str(v), "")
         print_rich(vt)
 
     assessments = result.get("principle_assessments") or []

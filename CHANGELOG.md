@@ -9,6 +9,31 @@ has been published to PyPI or crates.io yet.
 
 ## [Unreleased]
 
+### Fixed (correctness and fail-open bugs)
+- **The verifier fails closed** ([#1](https://github.com/esploro-group/regulog/issues/1)).
+  `ComplianceVerifier` no longer releases a request it cannot vouch for: with no
+  regulations, an unrecognised product, or a high-risk product with no rule specific
+  to it (for example when retrieval missed the crypto rule), the verdict is
+  `escalated` and `compliant` is `false`. `on_no_relevant_rule` chooses `escalate`
+  (default), `block` or `allow` (the old behaviour). Results record
+  `regulations_retrieved` and `regulations_considered`. The LangChain chain now passes
+  the regulations it retrieved to the verifier, and the AutoGen and Claude Agent SDK
+  default verifiers retrieve from their search tool.
+- **`engines_consistent` no longer claims agreement when one engine ran**
+  ([#4](https://github.com/esploro-group/regulog/issues/4)). It is `null`/`None`
+  unless two or more engines ran; the new `engines_run` lists them. Server and CLI
+  output updated.
+- **`regulations_cited` lists only the regulations whose rule fired**
+  ([#5](https://github.com/esploro-group/regulog/issues/5)). Every regulation
+  evaluated is in `regulations_considered`, and each violation and derivation step
+  carries `regulation_ids`.
+
+### Added (verdict shape)
+- `ComplianceResult` gains `verdict` (`released` | `blocked` | `escalated` |
+  `refused`), `escalation_reasons`, `derivation_steps`, `audit_trail` and
+  `to_dict()`, which emits the stable `regulog.verdict/v1` JSON shape used by
+  `regulog verify --json`, the adapters and the server.
+
 ### Changed (breaking)
 - **Renamed to regulog.** Distributions are now `regulog-*`,
   imports are `regulog_*`, the CLI is `regulog` and the server is

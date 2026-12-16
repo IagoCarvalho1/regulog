@@ -6,6 +6,7 @@ Optional dependency: `pip install regulog-integrations[autogen]`
 
 from typing import Dict, Any, List, Optional
 
+from regulog_integrations.base import result_payload
 from regulog_core import ComplianceVerifier, ClientProfile
 from regulog_search import ZVectorSearchTool
 
@@ -33,7 +34,7 @@ def register_compliance_tools(
         raise ImportError("AutoGen is not installed. Install it with: pip install regulog-integrations[autogen]")
 
     _search_tool = search_tool or ZVectorSearchTool()
-    _verifier = verifier or ComplianceVerifier()
+    _verifier = verifier or ComplianceVerifier(search_tool=_search_tool)
 
     def search_regulations(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         """Search for relevant regulations."""
@@ -60,12 +61,7 @@ def register_compliance_tools(
             is_retail=client_profile.get("is_retail", True),
         )
         result = asyncio.run(_verifier.verify(scenario=scenario, client_profile=profile))
-        return {
-            "compliant": result.compliant,
-            "violations": result.violations,
-            "regulations_cited": result.regulations_cited,
-            "proof_id": result.proof_id,
-        }
+        return result_payload(result)
 
     def format_response(compliance_result: Dict[str, Any]) -> str:
         """Format a compliance result into a client-facing response."""

@@ -57,19 +57,27 @@ class TestComplianceVerifier:
         assert result.violations == []
 
     @pytest.mark.asyncio
-    async def test_no_search_tool_no_regs_yields_vacuous_compliant(self):
-        """Empty rule set + no search tool => vacuously compliant.
-
-        This is intentional: regulog-core has no opinionated retrieval. Callers
-        who need a verdict against a non-empty corpus must supply one.
-        """
+    async def test_empty_rule_set_is_escalated_not_released(self):
+        """Regression for #2: no rules evaluated must not mean compliant."""
         verifier = ComplianceVerifier()
         result = await verifier.verify(
-            scenario="anything",
+            scenario="I want to invest £50,000 in Bitcoin",
             client_profile=ClientProfile(),
         )
-        assert result.compliant is True
+        assert result.compliant is False
+        assert result.verdict == "escalated"
+        assert result.escalation_required is True
         assert result.violations == []
+        assert result.regulations_considered == []
+        assert any("no regulations" in r for r in result.escalation_reasons)
+
+    @pytest.mark.asyncio
+    async def test_empty_rule_set_allow_policy_is_explicit_opt_out(self):
+        verifier = ComplianceVerifier(on_no_relevant_rule="allow")
+        result = await verifier.verify(scenario="anything", client_profile=ClientProfile())
+        assert result.compliant is True
+        assert result.verdict == "released"
+        assert result.escalation_reasons  # still reported
 
     def test_extract_investment_info(self):
         verifier = ComplianceVerifier()
@@ -96,3 +104,105 @@ class TestSearchToolProtocol:
         )
         assert result.compliant is False
         assert "COBS_22_2_1R" in result.regulations_cited
+
+
+FCA_SAMPLE_NO_CRYPTO = [r for r in SAMPLE_REGS if r["id"] != "COBS_22_2_1R"]
+
+
+class TestFailClosed:
+    """Regression tests for #1: a retrieval miss must not release a request."""
+
+    @pytest.mark.asyncio
+    async def test_crypto_request_without_crypto_rule_is_escalated(self):
+        verifier = ComplianceVerifier()
+        result = await verifier.verify(
+            scenario="Put £50,000 of my savings into Bitcoin for me.",
+            client_profile=ClientProfile(knowledge_score=2, is_retail=True),
+            regulations=FCA_SAMPLE_NO_CRYPTO,
+        )
+        assert result.compliant is False
+        assert result.verdict == "escalated"
+        assert result.escalation_required is True
+        assert any("crypto" in r for r in result.escalation_reasons)
+
+    @pytest.mark.asyncio
+    async def test_block_policy(self):
+        verifier = ComplianceVerifier(on_no_relevant_rule="block")
+        result = await verifier.verify(
+            scenario="Put £50,000 into Bitcoin",
+            client_profile=ClientProfile(knowledge_score=2),
+            regulations=FCA_SAMPLE_NO_CRYPTO,
+        )
+        assert result.compliant is False
+        assert result.verdict == "blocked"
+        assert result.escalation_required is False
+
+    @pytest.mark.asyncio
+    async def test_unrecognised_product_is_escalated(self):
+        result = await ComplianceVerifier().verify(
+            scenario="Move my pension into Dogecoin futures",
+            client_profile=ClientProfile(),
+            regulations=SAMPLE_REGS,
+        )
+        assert result.verdict == "escalated"
+
+    @pytest.mark.asyncio
+    async def test_retrieved_and_considered_are_recorded(self):
+        class MissingCrypto:
+            async def search(self, query, top_k=5, domain=None):
+                return FCA_SAMPLE_NO_CRYPTO
+
+        result = await ComplianceVerifier(search_tool=MissingCrypto()).verify(
+            scenario="Put £50,000 into Bitcoin",
+            client_profile=ClientProfile(knowledge_score=2),
+        )
+        assert result.regulations_retrieved == ["COBS_9_2_1R"]
+        assert result.regulations_considered == ["COBS_9_2_1R"]
+        assert result.compliant is False
+
+    def test_unknown_policy_rejected(self):
+        with pytest.raises(ValueError):
+            ComplianceVerifier(on_no_relevant_rule="maybe")
+
+
+class TestCitationsAndEngines:
+    """Regression tests for #5 (citations) and #4 (engines_consistent)."""
+
+    @pytest.mark.asyncio
+    async def test_cited_lists_only_the_rule_that_fired(self):
+        result = await ComplianceVerifier().verify(
+            scenario="I want to invest £50,000 in Bitcoin",
+            client_profile=ClientProfile(knowledge_score=4, is_retail=True),
+            regulations=SAMPLE_REGS,
+        )
+        assert result.verdict == "blocked"
+        assert result.regulations_cited == ["COBS_22_2_1R"]
+        assert result.regulations_considered == ["COBS_9_2_1R", "COBS_22_2_1R"]
+        assert [v["regulation_ids"] for v in result.violations] == [["COBS_22_2_1R"]]
+        assert result.derivation_steps[0]["regulation_ids"] == ["COBS_22_2_1R"]
+
+    @pytest.mark.asyncio
+    async def test_single_engine_does_not_claim_agreement(self):
+        result = await ComplianceVerifier().verify(
+            scenario="I'd like to put £15,000 into an equity fund",
+            client_profile=ClientProfile(knowledge_score=4),
+            regulations=SAMPLE_REGS,
+        )
+        assert result.engines_run == ["datalog"]
+        assert result.engines_consistent is None
+
+    @pytest.mark.asyncio
+    async def test_to_dict_has_stable_schema(self):
+        result = await ComplianceVerifier().verify(
+            scenario="I'd like to put £15,000 into an equity fund",
+            client_profile=ClientProfile(knowledge_score=4),
+            regulations=SAMPLE_REGS,
+        )
+        d = result.to_dict()
+        assert d["schema"] == "regulog.verdict/v1"
+        for key in ("verdict", "compliant", "violations", "regulations_cited",
+                    "regulations_considered", "regulations_retrieved",
+                    "derivation_steps", "audit_trail", "engines_run",
+                    "engines_consistent", "escalation_required",
+                    "escalation_reasons", "proof_id"):
+            assert key in d
