@@ -3,8 +3,8 @@
 Each file's ```python blocks run in order in one namespace, from the repo
 root, so a later block can use names from an earlier one. Top-level
 ``await`` is allowed. A block directly after ``<!-- doctest: live-llm -->``
-calls a live model: it is compiled and its imports are run, but the block
-itself is not. A file is skipped when a framework it needs is not installed.
+calls a live model: it is compiled and its imports are run (a model provider's
+package may be missing), but the block itself is not. A file is skipped when a framework it needs is not installed.
 """
 
 import ast
@@ -46,9 +46,18 @@ def _run(src: str, ns: dict, name: str) -> None:
         asyncio.run(result)
 
 
-def _imports_only(src: str) -> str:
-    tree = ast.parse(src)
-    return "\n".join(ast.unparse(n) for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)))
+def _check_imports(src: str, ns: dict, name: str) -> None:
+    """Run a live-LLM block's imports. A model-provider package that is not
+    installed (``ModuleNotFoundError`` for a non-regulog module) is tolerated;
+    a missing regulog name, or a name missing from an installed package, fails."""
+    for node in ast.parse(src).body:
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        try:
+            _run(ast.unparse(node), ns, name)
+        except ModuleNotFoundError as exc:
+            if (exc.name or "").startswith("regulog"):
+                raise
 
 
 @pytest.mark.parametrize("doc", sorted(DOCS))
@@ -63,7 +72,7 @@ def test_doc_snippets_run(doc, monkeypatch, capsys):
         name = f"{doc}:{line}"
         if mark == "live-llm":
             compile(src, name, "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-            _run(_imports_only(src), dict(ns), name)
+            _check_imports(src, dict(ns), name)
             continue
         assert mark is None, f"{name}: unknown doctest marker {mark!r}"
         try:
@@ -78,3 +87,40 @@ def test_doc_snippets_run(doc, monkeypatch, capsys):
 def test_every_integration_page_is_covered():
     pages = {str(p.relative_to(ROOT)) for p in (ROOT / "documentation/docs/integrations").glob("*.md")}
     assert pages <= set(DOCS)
+
+
+def test_ui_adapter_snippets_run(monkeypatch):
+    """The adapter snippets `regulog ui` shows, run with stand-ins for their placeholders."""
+    for module in ("langchain", "langgraph", "crewai", "autogen_agentchat", "claude_agent_sdk"):
+        pytest.importorskip(module)
+    import json
+
+    from autogen_ext.models.replay import ReplayChatCompletionClient
+    from crewai import BaseLLM
+    from regulog_core.samples.tour import ADAPTER_SNIPPETS
+    from regulog_search import ZVectorSearchTool
+
+    class FinalAnswerLLM(BaseLLM):
+        def __init__(self):
+            super().__init__(model="scripted")
+
+        def call(self, *args, **kwargs):
+            return "Thought: done\nFinal Answer: ok"
+
+    monkeypatch.chdir(ROOT)
+    rules = json.loads((ROOT / "examples/data/fca_sample_regulations.json").read_text())
+    search = ZVectorSearchTool()
+    search.load_regulations(rules)
+    python = [s for s in ADAPTER_SNIPPETS if not s["code"].lstrip().startswith("curl")]
+    assert {s["framework"] for s in python} == {
+        "LangGraph", "LangChain", "CrewAI", "AutoGen", "Claude Agent SDK"}
+    for snippet in python:
+        ns = {
+            "rules": rules, "my_search": search, "my_llm": FinalAnswerLLM(),
+            "request": "Put £50,000 of my savings into Bitcoin",
+            "profile": {"knowledge_score": 2, "is_retail": True},
+            "my_client": ReplayChatCompletionClient(["ok"], model_info={
+                "vision": False, "function_calling": True, "json_output": False,
+                "family": "unknown", "structured_output": False}),
+        }
+        _run(snippet["code"], ns, f"ADAPTER_SNIPPETS[{snippet['framework']}]")

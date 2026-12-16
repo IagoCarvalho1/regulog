@@ -313,8 +313,8 @@ ADAPTER_SNIPPETS: List[Dict[str, str]] = [
         "extra": "regulog-integrations[langchain]",
         "code": (
             "from regulog_integrations.langchain import RegulogComplianceTool\n\n"
-            "tool = RegulogComplianceTool()  # a LangChain BaseTool for your agent\n"
-            "result = await tool.run(request, client_profile, regulations=rules)\n"
+            "tool = RegulogComplianceTool(regulations=rules)  # a LangChain BaseTool for your agent\n"
+            "result = await tool.ainvoke({\"scenario\": request, \"client_profile\": profile})\n"
             "result[\"verdict\"]  # released | blocked | escalated"
         ),
     },
@@ -323,27 +323,30 @@ ADAPTER_SNIPPETS: List[Dict[str, str]] = [
         "extra": "regulog-integrations[crewai]",
         "code": (
             "from regulog_integrations.crewai import ComplianceCrew\n\n"
-            "crew = ComplianceCrew(llm=my_llm)  # a compliance agent with search + verify tasks\n"
-            "crew.kickoff(inputs={\"scenario\": request})  # CrewAI drives it with your LLM"
+            "crew = ComplianceCrew(regulations=rules, llm=my_llm)  # agent with regulog's tools\n"
+            "crew.kickoff(inputs={\"scenario\": request, \"client_profile\": profile})"
         ),
     },
     {
         "framework": "AutoGen",
         "extra": "regulog-integrations[autogen]",
         "code": (
-            "from regulog_integrations.autogen import register_compliance_tools\n\n"
-            "register_compliance_tools(assistant)  # adds search_regulations and verify_compliance\n"
-            "# Note: the autogen extra does not import today (issue #22)."
+            "from regulog_integrations.autogen import RegulogComplianceAssistant\n\n"
+            "assistant = RegulogComplianceAssistant(model_client=my_client, regulations=rules)\n"
+            "await assistant.agent.run(task=request)  # autogen-agentchat AssistantAgent"
         ),
     },
     {
         "framework": "Claude Agent SDK",
         "extra": "regulog-integrations[claude]",
         "code": (
-            "from regulog_integrations.claude_sdk import RegulogMcpServer\n\n"
-            "server = RegulogMcpServer(search_tool=my_search)\n"
-            "result = await server.get_tools()[\"compliance_verify\"](request, profile)\n"
-            "# RegulogMcpServer is a stub; a real MCP server is tracked in issue #36."
+            "from regulog_integrations.base import ComplianceGate\n"
+            "from regulog_integrations.claude_sdk import (\n"
+            "    RegulogAgentOptions, RegulogMcpServer, RegulogToolGuard)\n\n"
+            "guard = RegulogToolGuard(ComplianceGate(regulations=rules, client_profile=profile),\n"
+            "                         matcher=\"mcp__broker__place_order\")  # PreToolUse hook\n"
+            "options = RegulogAgentOptions(mcp_server=RegulogMcpServer(regulations=rules),\n"
+            "                              guard=guard).to_sdk_options()"
         ),
     },
     {
