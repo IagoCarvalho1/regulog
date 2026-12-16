@@ -8,7 +8,10 @@ Each function runs a real piece of regulog and returns JSON-ready data:
   rule was returned;
 * :func:`adapter_run` runs a LangGraph agent whose tool call is gated by
   regulog's LangGraph adapter (``build_compliance_graph``);
-* :func:`ingest` runs the ``regulog-pipeline`` extraction on a text excerpt.
+* :func:`ingest` runs the ``regulog-pipeline`` extraction on a text excerpt;
+* :func:`carveout_run` checks an agent's tool call against a carveout rule
+  pack (``regulog-carveout``): verbatim statute text and a reproducible
+  decision id.
 
 ``regulog-core`` itself depends on nothing optional. The steps that need
 another workspace package import it lazily and raise :class:`MissingCapability`
@@ -363,6 +366,101 @@ ADAPTER_SNIPPETS: List[Dict[str, str]] = [
 
 
 # ---------------------------------------------------------------------------
+# carveout: the agent's tool call checked against a verbatim, hash-pinned pack
+# ---------------------------------------------------------------------------
+
+
+def carveout_available() -> bool:
+    """True when regulog-carveout and carveout are both installed."""
+    try:
+        from regulog_carveout import carveout_available as _available
+    except ImportError:
+        return False
+    return bool(_available())
+
+
+def carveout_run(text: Optional[str] = None, *, require_approved: bool = False) -> Dict[str, Any]:
+    """The launch scenario: an AI adviser's Bitcoin promotion, checked by carveout.
+
+    Acme Wealth's ``send_promotion`` tool is wrapped by regulog's
+    ``ComplianceGate`` with a ``CarveoutVerifier`` on ``uk-financial-promotion``
+    (see :mod:`regulog_carveout.hero`). Returns the verdict with the verbatim
+    provisions and carveout's ``decision_id``, the same check under carveout's
+    default (``require_approved``), the tool call outcome, and a replay of the
+    proof record. ``text`` replaces the drafted promotion.
+    """
+    if not carveout_available():
+        raise MissingCapability(
+            "regulog-carveout", "run `uv sync --all-packages --all-extras` "
+            "(carveout needs Python 3.10+)",
+        )
+    from regulog_carveout import CAVEAT, ONE_LINER, make_record, replay
+    from regulog_carveout.hero import (
+        HERO_DEPLOYMENT_FACTS,
+        HERO_PACK,
+        HERO_PROFILE,
+        HERO_PROVISION,
+        HERO_TEXT,
+        hero_verifier,
+    )
+
+    draft = text if text is not None and text.strip() else HERO_TEXT
+    verifier = hero_verifier(require_approved=require_approved)
+    result = verifier.check(draft, HERO_PROFILE)
+    record = make_record(result)
+    default = hero_verifier(require_approved=True).check(draft, HERO_PROFILE)
+    replayed = replay(record)
+
+    tool_call: Dict[str, Any] = {"tool": "send_promotion", "args": {"message": draft},
+                                 "ran": False, "reply": None}
+    try:
+        from regulog_integrations.base import ComplianceGate
+    except ImportError:
+        tool_call["reply"] = "(regulog-integrations is not installed)"
+    else:
+        sent: List[str] = []
+
+        def send_promotion(message: str) -> str:
+            sent.append(message)
+            return f"SENT: {message}"
+
+        gate = ComplianceGate(verifier=verifier, client_profile=HERO_PROFILE)
+        tool_call["reply"] = gate.guard(send_promotion)(draft)
+        tool_call["ran"] = bool(sent)
+
+    out = result.to_dict()
+    block = out["carveout"]
+    provisions: List[Dict[str, Any]] = []
+    for f in block.get("findings") or []:
+        for p in f.get("provisions") or []:
+            if p.get("text") and p["provision_id"] not in {q["provision_id"] for q in provisions}:
+                provisions.append(p)
+    return {
+        "one_liner": ONE_LINER,
+        "caveat": CAVEAT,
+        "pack": HERO_PACK,
+        "text": draft,
+        "client_profile": HERO_PROFILE,
+        "deployment_facts": HERO_DEPLOYMENT_FACTS,
+        "require_approved": require_approved,
+        "result": out,
+        "decision_id": block.get("decision_id"),
+        "pack_digest": block.get("pack_digest"),
+        "provisions": provisions,
+        # s21(1) and its limb (a): the provision text the verdict cites, verbatim.
+        "quoted": [p for p in provisions
+                   if p["provision_id"] in (HERO_PROVISION, HERO_PROVISION + "(a)")],
+        "default_mode": {"require_approved": True, "verdict": default.verdict,
+                         "carveout_verdict": default.carveout.get("verdict"),
+                         "escalation_reasons": default.escalation_reasons},
+        "tool_call": tool_call,
+        "replay": {k: replayed[k] for k in ("reproduced", "decision_id_matches",
+                                             "record_intact", "digests_match", "differences")},
+        "record": record,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Ingestion: regulation text -> candidate rules -> Datalog skeletons
 # ---------------------------------------------------------------------------
 
@@ -478,6 +576,8 @@ __all__ = [
     "MAX_INGEST_CHARS",
     "MissingCapability",
     "adapter_run",
+    "carveout_available",
+    "carveout_run",
     "ingest",
     "llm_available",
     "profile_from_dict",

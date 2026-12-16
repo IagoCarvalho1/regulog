@@ -117,6 +117,11 @@ def test_demo_json_runs_every_step(runner, tmp_path):
         assert paths == ["refuse", "place_order"]
     if "skipped" not in steps["retrieval-miss"]:
         assert steps["retrieval-miss"]["result"]["verdict"] == "escalated"
+    if "skipped" not in steps["carveout"]:
+        assert steps["carveout"]["result"]["verdict"] == "blocked"
+        assert steps["carveout"]["tool_call"]["ran"] is False
+        assert steps["carveout"]["replay"]["decision_id_matches"] is True
+        assert steps["carveout"]["default_mode"]["verdict"] == "escalated"
     assert len(list(tmp_path.glob("*.json"))) >= 4
 
 

@@ -67,7 +67,7 @@ No API keys, no network after install. You need Python 3.9+ and
 git clone https://github.com/esploro-group/regulog && cd regulog
 uv sync --all-packages --all-extras
 
-uv run regulog demo      # the tour in your terminal: block, release, replay, gate an agent, fail closed
+uv run regulog demo      # the tour in your terminal: block, release, replay, gate an agent, cite statute via carveout, fail closed
 uv run regulog ui        # the same in your browser, on 127.0.0.1
 uv run regulog guide     # for coding agents: commands, verdict JSON, exit codes
 ```
@@ -125,7 +125,7 @@ in any language.
 <details>
 <summary>The same tour in the terminal: <code>regulog demo</code></summary>
 
-![Terminal output of regulog demo: six numbered steps showing a blocked promotion with its rules, derivation tree and audit trail; a released promotion; a proof record replayed and reproduced; a LangGraph agent's place_order call blocked and another executed; a retrieval miss escalated; and two engines disagreeing, refused.](documentation/docs/assets/screenshots/regulog-demo.png)
+![Terminal output of regulog demo: seven numbered steps showing a blocked promotion with its rules, derivation tree and audit trail; a released promotion; a proof record replayed and reproduced; a LangGraph agent's place_order call blocked and another executed; an adviser's send_promotion call blocked against carveout's draft uk-financial-promotion pack with the verbatim FSMA s21(1) text and decision id; a retrieval miss escalated; and two engines disagreeing, refused.](documentation/docs/assets/screenshots/regulog-demo.png)
 
 </details>
 

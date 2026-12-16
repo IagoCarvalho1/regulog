@@ -140,6 +140,28 @@ def test_adapter_run_blocks_the_tool_call(ui_client):
     assert body["executed"] == [released["request_id"]]
 
 
+def test_carveout_run_blocks_and_replays(ui_client):
+    from regulog_core.samples import tour
+
+    if not tour.carveout_available():
+        r = ui_client.post("/v1/samples/carveout-run", json={})
+        assert r.status_code == 503 and "regulog-carveout" in r.json()["detail"]
+        assert ui_client.get("/v1/samples").json()["carveout_available"] is False
+        return
+    assert ui_client.get("/v1/samples").json()["carveout_available"] is True
+    body = ui_client.post("/v1/samples/carveout-run", json={}).json()
+    assert body["result"]["verdict"] == "blocked"
+    assert body["tool_call"]["ran"] is False
+    assert body["quoted"][0]["text"].startswith("A person")
+    assert len(body["decision_id"]) == 64
+    assert body["default_mode"]["verdict"] == "escalated"
+    assert body["persisted"] is True
+    listed = ui_client.get("/v1/proofs").json()["proofs"]
+    assert listed[0]["rule_pack"] == "carveout:uk-financial-promotion"
+    replay = ui_client.post(f"/v1/proofs/{body['proof_id']}/replay").json()
+    assert replay["decision_id_matches"] is True and replay["verdict_matches"] is True
+
+
 def test_ingest_offline(ui_client):
     pytest.importorskip("regulog_pipeline")
     body = ui_client.post("/v1/samples/ingest", json={}).json()

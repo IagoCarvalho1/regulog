@@ -19,7 +19,7 @@ uv run regulog guide     # commands, verdict JSON and exit codes, for coding age
 
 ## `regulog demo`
 
-The demo runs six steps against the bundled sample packs and writes proof records to a temporary
+The demo runs seven steps against the bundled sample packs (step 5 uses a carveout pack) and writes proof records to a temporary
 directory (`--proof-dir DIR` to keep them, `--json` for machine-readable output):
 
 1. **Blocked.** A retail Bitcoin promotion with a £50 bonus and no risk warning. Two rules fire;
@@ -31,12 +31,19 @@ directory (`--proof-dir DIR` to keep them, `--json` for machine-readable output)
 4. **An agent's tool call is blocked.** A scripted LangGraph agent (no LLM) proposes a
    `place_order` call for two requests. regulog's LangGraph adapter blocks the Bitcoin order and
    lets the index-fund order through.
-5. **Fail closed.** Retrieval returns the top five of ten rules and misses the crypto rule. The
+5. **Backed by carveout.** An AI adviser's `send_promotion` tool call (the same Bitcoin
+   promotion with a £50 bonus, to a UK retail client) is checked against carveout's draft
+   `uk-financial-promotion` pack. regulog blocks it and shows the verbatim text of FSMA 2000
+   s21(1), the facts supplied, extracted and unknown, and carveout's `decision_id`, which
+   `regulog replay` reproduces. With carveout's default (draft rules not trusted) the same call
+   is escalated. Skipped when `regulog-carveout` is not installed; see
+   [carveout rule packs](../carveout.md).
+6. **Fail closed.** Retrieval returns the top five of ten rules and misses the crypto rule. The
    request is escalated for a person to review, not released.
-6. **Refused.** An outdated audit checklist and the Datalog rules disagree, so regulog refuses to
+7. **Refused.** An outdated audit checklist and the Datalog rules disagree, so regulog refuses to
    give a verdict.
 
-![Terminal output of regulog demo: six numbered steps.](../assets/screenshots/regulog-demo.png)
+![Terminal output of regulog demo: seven numbered steps.](../assets/screenshots/regulog-demo.png)
 
 ## `regulog ui`
 
@@ -55,6 +62,11 @@ The scenarios cover a blocked and a released promotion, a suitability failure, m
 information, a retrieval miss (escalated) and engines that disagree (refused).
 
 ![A retrieval miss is escalated.](../assets/screenshots/ui-verify-escalated.png)
+
+With `regulog[carveout]` installed, *Against statute text* adds the AI adviser's Bitcoin
+promotion checked against carveout's draft `uk-financial-promotion` pack, marked "backed by
+carveout": the verbatim FSMA s21(1) text, the facts supplied, extracted and unknown, and
+carveout's `decision_id`, which replay reproduces. See [carveout rule packs](../carveout.md).
 
 **Proof records.** List the stored records, open one as JSON and replay it.
 

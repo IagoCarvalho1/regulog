@@ -224,7 +224,7 @@ def map_decision(
         top_counts = [f for f in findings if not f["via"] and f["counts"]]
         delegated = [f for f in findings if f["via"] and f["kind"] == "violation"]
         violations = [_violation(f) for f in top_counts + delegated]
-        reasons = [f"carveout {decision.pack} decision_id {decision.decision_id}"]
+        # Each violation message carries the decision_id; nothing is escalated.
     else:  # escalate, not_applicable
         regulog_verdict = "escalated"
         reasons = _escalation_reasons(decision, findings, book)

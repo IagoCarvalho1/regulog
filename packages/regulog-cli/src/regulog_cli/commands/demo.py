@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.tree import Tree
@@ -77,6 +78,32 @@ def _show_verdict(console: Console, pack_id: str, result: Dict[str, Any],
     agree = ("n/a (one engine)" if consistent is None
              else "[green]yes[/]" if consistent else "[bold red]NO[/]")
     console.print(f"[bold]Engines:[/] {engines}; agree: {agree}")
+
+
+def _show_carveout(out: Console, run: Dict[str, Any]) -> None:
+    block = run["result"]["carveout"]
+    facts = block.get("facts", {}).get("counts", {})
+    out.print(f"[dim]{run['one_liner']}[/]")
+    out.print(Panel(run["text"], title=f"[bold]carveout:{run['pack']}[/] · tool call "
+                    f"send_promotion · client: retail", border_style="#14324f", expand=False))
+    out.print(f"Facts: {facts.get('supplied', 0)} supplied by the deployment, "
+              f"{facts.get('extracted', 0)} extracted from the text, "
+              f"{facts.get('unknown', 0)} unknown")
+    out.print(f"Verdict: {_verdict(run['result']['verdict'])}  "
+              f"tool ran: {'yes' if run['tool_call']['ran'] else 'no'}")
+    quoted = run["quoted"]
+    if quoted:
+        out.print(Panel("\n".join(f"[bold]{escape(p['provision_id'])}[/]  {escape(p['text'])}"
+                                  for p in quoted),
+                        title=("verbatim statute text, sha256 "
+                               + ("checked" if all(p["sha256_verified"] for p in quoted)
+                                  else "NOT verified") + f" ({quoted[0]['licence']})"),
+                        border_style="#b79b52", expand=False))
+    out.print(f"decision_id {run['decision_id']}")
+    dm = run["default_mode"]
+    out.print(f"[dim]With carveout's default require_approved the same call is "
+              f"{dm['verdict']}: every rule in the pack is still draft.[/]")
+    out.print(f"[dim]{run['caveat']}[/]")
 
 
 def _header(console: Console, n: int, title: str) -> None:
@@ -144,14 +171,30 @@ def run_demo(proof_dir: Path, console: Optional[Console] = None) -> Dict[str, An
         out.print(f"[yellow]skipped:[/] {exc}\n")
         steps.append({"id": "adapter", "skipped": str(exc)})
 
+    _header(out, 5, "The same tool call checked against statute text (backed by carveout)")
     try:
-        scenario_step(5, "retrieval-miss", full=False)
+        run = tour.carveout_run()
+        _show_carveout(out, run)
+        path = write_proof(run["record"], proof_dir)
+        out.print(f"[dim]proof record -> {path}; regulog replay reproduces decision_id[/]\n")
+        steps.append({"id": "carveout", "title": "Backed by carveout",
+                      "pack_id": run["pack"], "text": run["text"],
+                      "client_profile": run["client_profile"], "result": run["result"],
+                      "decision_id": run["decision_id"], "default_mode": run["default_mode"],
+                      "tool_call": run["tool_call"], "replay": run["replay"],
+                      "proof_path": str(path)})
     except tour.MissingCapability as exc:
-        _header(out, 5, "Retrieval misses the rule")
+        out.print(f"[yellow]skipped:[/] {exc}\n")
+        steps.append({"id": "carveout", "skipped": str(exc)})
+
+    try:
+        scenario_step(6, "retrieval-miss", full=False)
+    except tour.MissingCapability as exc:
+        _header(out, 6, "Retrieval misses the rule")
         out.print(f"[yellow]skipped:[/] {exc}\n")
         steps.append({"id": "retrieval-miss", "skipped": str(exc)})
 
-    scenario_step(6, "engines-disagree", full=True)
+    scenario_step(7, "engines-disagree", full=True)
 
     out.rule(style="#b79b52")
     out.print("[bold]Try next[/]")

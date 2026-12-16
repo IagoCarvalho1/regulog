@@ -12,6 +12,7 @@ server paths or tracebacks.
 * ``POST /v1/samples/proofs/{id}/replay``    replay a stored sample-pack proof
 * ``POST /v1/samples/adapter-run``           a LangGraph agent whose tool call is gated
 * ``POST /v1/samples/ingest``                regulation text to candidate rules
+* ``POST /v1/samples/carveout-run``          an adviser's tool call checked by carveout
 """
 
 from __future__ import annotations
@@ -64,6 +65,33 @@ class IngestRequest(BaseModel):
     mode: Literal["offline", "llm"] = "offline"
 
 
+class CarveoutRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: Optional[str] = Field(
+        default=None, max_length=10_000,
+        description="Replace the drafted promotion; the client and deployment facts stay.",
+    )
+    require_approved: bool = Field(
+        default=False,
+        description="carveout's default is true: every draft rule then escalates.",
+    )
+    persist: bool = True
+
+
+async def _persist(request: Request, record: Dict[str, Any], persist: bool) -> bool:
+    if not (persist and request.app.state.settings.persist_proofs):
+        return False
+    try:
+        await request.app.state.proof_store.put(record)
+        PROOF_STORE_OPS.labels(op="put", outcome="success").inc()
+        return True
+    except Exception:
+        PROOF_STORE_OPS.labels(op="put", outcome="error").inc()
+        _log.exception("could not persist sample proof record")
+        return False
+
+
 async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """Run a sample/tour function off the event loop with clean errors."""
     try:
@@ -89,6 +117,7 @@ async def index() -> Dict[str, Any]:
         "scenarios": [s.to_dict() for s in samples.list_scenarios()],
         "adapters": tour.ADAPTER_SNIPPETS,
         "llm_available": tour.llm_available(),
+        "carveout_available": tour.carveout_available(),
     }
 
 
@@ -124,15 +153,7 @@ async def verify(body: SampleVerifyRequest, request: Request) -> Dict[str, Any]:
         scenario=sc,
     )
     record = out.pop("record")
-    out["persisted"] = False
-    if body.persist and request.app.state.settings.persist_proofs:
-        try:
-            await request.app.state.proof_store.put(record)
-            PROOF_STORE_OPS.labels(op="put", outcome="success").inc()
-            out["persisted"] = True
-        except Exception:
-            PROOF_STORE_OPS.labels(op="put", outcome="error").inc()
-            _log.exception("could not persist sample proof record")
+    out["persisted"] = await _persist(request, record, body.persist)
     out["rule_pack_digests"] = record["rule_pack_digests"]
     return out
 
@@ -161,6 +182,16 @@ async def replay(proof_id: str, request: Request) -> Dict[str, Any]:
 @router.post("/adapter-run", summary="Run a LangGraph agent whose tool call regulog gates")
 async def adapter_run() -> Dict[str, Any]:
     return await _call(tour.adapter_run)
+
+
+@router.post("/carveout-run",
+             summary="An AI adviser's send_promotion call checked against a carveout pack")
+async def carveout_run(body: CarveoutRunRequest, request: Request) -> Dict[str, Any]:
+    out = await _call(tour.carveout_run, body.text, require_approved=body.require_approved)
+    record = out.pop("record")
+    out["proof_id"] = record["proof_id"]
+    out["persisted"] = await _persist(request, record, body.persist)
+    return out
 
 
 @router.post("/ingest", summary="Regulation text to candidate rules and Datalog skeletons")

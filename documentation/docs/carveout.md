@@ -181,6 +181,13 @@ call is blocked quoting it: "A person (“A”) must not, in the course of busin
 invitation or inducement to engage in investment activity". With carveout's default
 (`require_approved`), the same check escalates, because no rule has been approved yet.
 
+It runs as step 5 of `regulog demo`, as "AI adviser's Bitcoin promotion" under *Against statute
+text* in `regulog ui`, and as `examples/finance/carveout_langgraph_promotion.py`:
+
+![The LangGraph example: the send_promotion call is blocked, quoting FSMA s21(1), with carveout's decision id.](assets/screenshots/carveout-langgraph.png)
+
+![regulog ui: the carveout scenario, blocked, with the verbatim s21(1) text, the facts and the decision id.](assets/screenshots/ui-verify-carveout.png)
+
 ## Limits
 
 - The packs are drafts with no legal review. `uk-crypto-promotions` still cites a paraphrase

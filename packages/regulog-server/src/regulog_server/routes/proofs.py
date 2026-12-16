@@ -46,7 +46,8 @@ def _proof_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "proof_id": record.get("proof_id"),
         "evaluated_at": record.get("evaluated_at"),
         "kind": kind,
-        "rule_pack": inputs.get("pack_id") or inputs.get("rules_pack") or "inline",
+        "rule_pack": (inputs.get("pack_id") or inputs.get("rules_pack")
+                      or (f"carveout:{inputs['pack']}" if inputs.get("pack") else "inline")),
         "verdict": verdict.get("verdict") or (
             "released" if verdict.get("compliant") else "blocked"
         ),

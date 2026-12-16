@@ -38,6 +38,8 @@ def test_violation_is_blocked_with_unchanged_citations():
     assert result.verdict == "blocked" and result.compliant is False
     (v,) = result.violations
     assert v["rule"] == "fixture.s21.restriction"
+    assert result.escalation_reasons == []  # a block is not an escalation
+    assert result.carveout["decision_id"] in v["message"]
     assert result.regulations_cited == [
         "legislation-uk:ukpga/2000/8/section/21(1)",
         "legislation-uk:ukpga/2000/8/section/21(1)(a)",

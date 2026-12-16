@@ -188,6 +188,8 @@ UI_PAGES = [
     ("ui-verify-escalated", "#verify?scenario=retrieval-miss", 1300),
     ("ui-verify-refused", "#verify?scenario=engines-disagree", 1180),
     ("ui-proofs", "#proofs?open=latest&replay=1", 900),
+    # Needs regulog[carveout]; after ui-proofs so that page keeps showing a sample record.
+    ("ui-verify-carveout", "#verify?scenario=carveout-hero", 1900),
     ("ui-rules", "#rules?query=Put%20%C2%A350%2C000%20of%20my%20savings%20into%20Bitcoin", 1000),
     ("ui-ingest", "#ingest?run=1", 1000),
     ("ui-adapters", "#adapters?run=1", 700),
@@ -232,6 +234,12 @@ def main() -> int:
 
     cmd = "uv run python examples/finance/langgraph_adviser.py"
     terminal_shot("langgraph-adviser", "LangGraph adviser workflow (examples/finance/langgraph_adviser.py)",
+                  cmd, run_captured(cmd.split()))
+
+    cmd = "uv run python examples/finance/carveout_langgraph_promotion.py"
+    terminal_shot("carveout-langgraph",
+                  "LangGraph adviser gated by a carveout pack "
+                  "(examples/finance/carveout_langgraph_promotion.py)",
                   cmd, run_captured(cmd.split()))
 
     cmd = "uv run regulog demo"

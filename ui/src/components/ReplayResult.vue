@@ -15,6 +15,7 @@ defineProps<{ report: ReplayReport }>()
     <ul class="mt-1 text-[13px] text-ink/75">
       <li>Rule-pack SHA-256 matches: {{ report.digests_match ? 'yes' : 'no' }}</li>
       <li>Verdict matches: {{ report.verdict_matches ? 'yes' : 'no' }}</li>
+      <li v-if="report.decision_id_matches != null">carveout decision_id reproduced: {{ report.decision_id_matches ? 'yes' : 'no' }}</li>
       <li v-if="report.differences?.length">Differences: {{ report.differences.join(', ') }}</li>
     </ul>
   </div>
