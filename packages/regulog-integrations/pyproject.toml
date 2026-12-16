@@ -58,7 +58,7 @@ autogen = [
     "autogen-ext>=0.4.2; python_version >= '3.10'",
 ]
 claude = [
-    "claude-agent-sdk; python_version >= '3.10'",
+    "claude-agent-sdk>=0.1.63; python_version >= '3.10'",
 ]
 all = [
     "langchain>=0.1.0",
@@ -67,7 +67,7 @@ all = [
     "crewai>=0.1.0",
     "autogen-agentchat>=0.4.2; python_version >= '3.10'",
     "autogen-ext>=0.4.2; python_version >= '3.10'",
-    "claude-agent-sdk; python_version >= '3.10'",
+    "claude-agent-sdk>=0.1.63; python_version >= '3.10'",
 ]
 dev = [
     "pytest>=7.4.0",
