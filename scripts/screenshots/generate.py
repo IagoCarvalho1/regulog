@@ -4,7 +4,9 @@ Every image is produced by actually running the command shown in its title
 bar; nothing is mocked. Terminal output is captured with colours, converted to
 HTML with Rich, wrapped in a terminal-window frame and rendered to PNG with
 headless Chromium. The API docs screenshot is taken from a locally started
-``regulog-server``.
+``regulog-server``, and the web UI screenshots from ``regulog ui`` (each page is
+opened through a deep link that runs the step on load). Images over 300 KB are
+quantised with Pillow to stay small.
 
 Usage (from the repository root, after ``uv sync --all-packages --all-extras``):
 
@@ -95,7 +97,9 @@ def terminal_shot(name: str, title: str, command: str, ansi: str) -> Path:
     lines = ansi.rstrip("\n").count("\n") + 2
     height = 24 * 2 + 36 + 32 + int(lines * 19.4) + 8
     page = FRAME.format(title=html.escape(title), command=html.escape(command), body=body)
-    return render(page, name, height)
+    out = render(page, name, height)
+    shrink(out)
+    return out
 
 
 def free_port() -> int:
@@ -157,8 +161,63 @@ def render_url(url: str, name: str, height: int, width: int = 1200) -> Path:
          f"--window-size={width},{height}", f"--screenshot={out}", url],
         check=True, capture_output=True,
     )
+    shrink(out)
     print(f"wrote {out.relative_to(ROOT)} ({out.stat().st_size // 1024} KB)")
     return out
+
+
+MAX_BYTES = 290_000  # keep every image comfortably under 300 KB
+
+
+def shrink(path: Path) -> None:
+    """Quantise a PNG to a 256-colour palette if it is over MAX_BYTES."""
+    if path.stat().st_size <= MAX_BYTES:
+        return
+    from PIL import Image
+
+    with Image.open(path) as im:
+        im.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT).save(
+            path, optimize=True)
+
+
+# (name, deep link, window height) for the web UI. Verify pages run first so
+# the proofs page has records to open and replay.
+UI_PAGES = [
+    ("ui-verify-blocked", "#verify?scenario=promotion-blocked", 1180),
+    ("ui-verify-suitability", "#verify?scenario=suitability-failure", 1180),
+    ("ui-verify-escalated", "#verify?scenario=retrieval-miss", 1300),
+    ("ui-verify-refused", "#verify?scenario=engines-disagree", 1180),
+    ("ui-proofs", "#proofs?open=latest&replay=1", 900),
+    ("ui-rules", "#rules?query=Put%20%C2%A350%2C000%20of%20my%20savings%20into%20Bitcoin", 1000),
+    ("ui-ingest", "#ingest?run=1", 1000),
+    ("ui-adapters", "#adapters?run=1", 700),
+]
+
+
+def ui_shots() -> None:
+    port = free_port()
+    proofs = BUILD / "ui-proofs"
+    proofs.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        ["uv", "run", "regulog", "ui", "--no-browser", "--port", str(port),
+         "--proof-dir", str(proofs)],
+        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        base = f"http://127.0.0.1:{port}"
+        for _ in range(120):
+            try:
+                urllib.request.urlopen(f"{base}/v1/samples", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.5)
+        else:
+            raise RuntimeError("regulog ui did not start")
+        for name, link, height in UI_PAGES:
+            render_url(f"{base}/ui/{link}", name, height=height, width=1280)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
 
 
 def main() -> int:
@@ -175,7 +234,12 @@ def main() -> int:
     terminal_shot("langgraph-adviser", "LangGraph adviser workflow (examples/finance/langgraph_adviser.py)",
                   cmd, run_captured(cmd.split()))
 
+    cmd = "uv run regulog demo"
+    terminal_shot("regulog-demo", "regulog demo (offline, no API keys)", cmd,
+                  run_captured(cmd.split()))
+
     server_shots()
+    ui_shots()
     shutil.rmtree(BUILD, ignore_errors=True)
     return 0
 
