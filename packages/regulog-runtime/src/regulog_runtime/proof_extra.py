@@ -122,11 +122,17 @@ class ExecutionTrace:
     checks_failed: List[str] = field(default_factory=list)
     violations: List[Dict[str, Any]] = field(default_factory=list)
     execution_time_ms: int = 0
+    #: False when the engine could not run the program (for example the
+    #: Squirrel VM is not installed). A trace that was not evaluated carries
+    #: no verdict: an empty ``violations`` list then means "unknown", not
+    #: "compliant".
+    evaluated: bool = True
 
     def to_audit_format(self) -> Dict[str, Any]:
         """Format execution trace for regulatory audit."""
         return {
             "proof_type": "business_execution_trace",
+            "evaluated": self.evaluated,
             "function": self.function_name,
             "arguments": self.arguments,
             "checks_performed": len(self.checks_passed) + len(self.checks_failed),
@@ -167,13 +173,24 @@ class CombinedProof:
     execution_trace: ExecutionTrace
 
     def is_consistent(self) -> bool:
-        """Verify both engines agree on compliance status."""
+        """Verify both engines agree on compliance status.
+
+        Returns ``False`` when the audit-trail engine did not evaluate its
+        program: agreement with an engine that did not run is not agreement.
+        """
+        if not self.execution_trace.evaluated:
+            return False
         datalog_compliant = self.datalog_proof.result
         squirrel_compliant = len(self.execution_trace.violations) == 0
         return datalog_compliant == squirrel_compliant
 
     def get_compliance_status(self) -> bool:
         """Return compliance status; raises if engines disagree."""
+        if not self.execution_trace.evaluated:
+            raise ValueError(
+                "Audit-trail engine did not evaluate its program; "
+                "the verdict is not verified by two engines."
+            )
         if not self.is_consistent():
             raise ValueError(
                 "Engines disagree on compliance status! "
@@ -188,6 +205,7 @@ class CombinedProof:
             "mathematical_proof": self.datalog_proof.to_audit_format(),
             "business_audit_trail": self.execution_trace.to_audit_format(),
             "engines_consistent": self.is_consistent(),
+            "audit_engine_evaluated": self.execution_trace.evaluated,
             "compliance_status": (
                 self.get_compliance_status() if self.is_consistent() else None
             ),
@@ -199,7 +217,10 @@ class CombinedProof:
         consistent = self.is_consistent()
         status = "CONSISTENT" if consistent else "INCONSISTENT"
 
-        if consistent:
+        if not self.execution_trace.evaluated:
+            status = "NOT VERIFIED"
+            verdict = "UNKNOWN - AUDIT ENGINE DID NOT RUN"
+        elif consistent:
             compliant = self.get_compliance_status()
             verdict = "COMPLIANT" if compliant else "NON-COMPLIANT"
         else:

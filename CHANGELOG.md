@@ -36,6 +36,13 @@ has been published to PyPI or crates.io yet.
   `escalation_reasons`, `derivation_steps`, `engines_run` and a nullable
   `engines_consistent`.
 
+- **The audit-trail engine's Python fallback no longer returns a fixed verdict**
+  ([#3](https://github.com/esploro-group/regulog/issues/3)). Without the Squirrel VM it
+  refuses to evaluate: the `ExecutionTrace` is marked `evaluated=False` with no return
+  value, `CombinedProof.is_consistent()` is `False` for it, `get_compliance_status()`
+  raises, and `GeneratedComplianceProof.execute_with_engines` raises instead of
+  reporting a two-engine verdict.
+
 ### Added (verdict shape)
 - `ComplianceResult` gains `verdict` (`released` | `blocked` | `escalated` |
   `refused`), `escalation_reasons`, `derivation_steps`, `audit_trail` and

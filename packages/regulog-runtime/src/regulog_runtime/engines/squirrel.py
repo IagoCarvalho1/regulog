@@ -1,7 +1,7 @@
 """Squirrel audit-trail engine implementation.
 
 Wraps the external Squirrel VM (`sq`) as a subprocess and falls back to a
-pure-Python interpreter when the binary is not on ``PATH``. Always emits a
+non-evaluating fallback when the binary is not on ``PATH``. Always emits a
 :class:`regulog_runtime.proof_extra.ExecutionTrace` so downstream callers
 don't need to branch on which mode is active.
 """
@@ -34,7 +34,9 @@ class SquirrelAuditEngine(AuditTrailEngine):
     structured violations / pass-fail markers from both the captured output
     and the function return value. Falls back to a pure-Python interpreter
     when the Squirrel binary is missing — useful for tests and demo
-    environments.
+    environments. The fallback does not evaluate the program: it returns a
+    trace with ``evaluated=False`` so no verdict is ever reported for code
+    that did not run.
     """
 
     def __init__(
@@ -186,82 +188,33 @@ class SquirrelAuditEngine(AuditTrailEngine):
         function_name: str,
         args: List[Any],
     ) -> ExecutionTrace:
-        """Execute via the Python fallback interpreter."""
-        import io
-        import sys
+        """Without the Squirrel VM, refuse to produce a verdict.
 
-        captured_output = io.StringIO()
-        old_stdout = sys.stdout
-
-        try:
-            sys.stdout = captured_output
-
-            result = self._interpret_squirrel_as_python(code, function_name, args)
-
-            stdout = captured_output.getvalue()
-
-            violations = self._extract_violations(stdout, result)
-            checks_passed = self._extract_checks_passed(stdout, result)
-            checks_failed = self._extract_checks_failed(stdout, result)
-
-            return ExecutionTrace(
-                function_name=function_name,
-                arguments=args,
-                return_value=result,
-                stdout=stdout,
-                checks_passed=checks_passed,
-                checks_failed=checks_failed,
-                violations=violations,
-                execution_time_ms=0,
-            )
-
-        finally:
-            sys.stdout = old_stdout
-
-    def _interpret_squirrel_as_python(
-        self,
-        code: str,
-        function_name: str,
-        args: List[Any],
-    ) -> Any:
-        """Simulate a basic compliance check; placeholder for a full interpreter."""
-        client_id, product, amount = args if len(args) >= 3 else (None, None, None)
-
-        print("=== FCA COMPLIANCE VERIFICATION (Python Fallback) ===")
-        print(f"Client ID: {client_id}")
-        print(f"Product: {product}")
-        print(f"Amount: £{amount}")
-        print("")
-
-        violations: List[Dict[str, Any]] = []
-        checks_passed: List[str] = []
-        checks_failed: List[str] = []
-
-        print("STEP 1: Assessing Client Knowledge")
-        print("-----------------------------------")
-        print("FAIL: Insufficient knowledge for " + str(product))
-        checks_failed.append("knowledge_adequate")
-        violations.append({
-            "regulation": "COBS_10_2_1R",
-            "type": "appropriateness_knowledge",
-            "severity": "high",
-            "message": "Client lacks necessary knowledge for complex instruments",
-        })
-
-        print("")
-        print("=== COMPLIANCE DECISION ===")
-        print(f"Checks passed: {len(checks_passed)}")
-        print(f"Checks failed: {len(checks_failed)}")
-        print(f"Violations found: {len(violations)}")
-        print("")
-        print("NON-COMPLIANT: Cannot recommend this investment")
-
-        return {
-            "compliant": False,
-            "violations": violations,
-            "checks_passed": checks_passed,
-            "checks_failed": checks_failed,
-        }
+        There is no Squirrel interpreter in Python, so the fallback cannot
+        evaluate the audit program. It used to print a fixed knowledge
+        failure whatever the code said (issue #3); now it returns a trace
+        marked ``evaluated=False`` with no return value and no violations,
+        and :meth:`CombinedProof.is_consistent` treats that as "not
+        verified" rather than as agreement.
+        """
+        stdout = (
+            "AUDIT ENGINE NOT EVALUATED: the Squirrel VM is not installed, so "
+            f"{function_name}() was not run and no audit verdict was produced.\n"
+            "Install the Squirrel VM (`sq`) to evaluate audit-trail programs.\n"
+        )
+        self.last_stdout = stdout
+        self.last_stderr = ""
+        return ExecutionTrace(
+            function_name=function_name,
+            arguments=args,
+            return_value=None,
+            stdout=stdout,
+            checks_passed=[],
+            checks_failed=[],
+            violations=[],
+            execution_time_ms=0,
+            evaluated=False,
+        )
 
     def capture_output(self) -> str:
         """Return stdout captured from the most recent execution."""

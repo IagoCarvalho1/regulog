@@ -92,44 +92,72 @@ class TestPythonFallbackExecution:
         assert trace.arguments == ["CLIENT_001", "cryptocurrency", 50000]
         assert len(trace.stdout) > 0
 
+    COMPLIANT_PROGRAM = """
+        function check_compliance(client_id) {
+            print("PASS: Knowledge adequate");
+            return {compliant: true, violations: []};
+        }
+    """
+
+    NON_COMPLIANT_PROGRAM = """
+        function check_compliance(client_id) {
+            print("FAIL: Knowledge adequate");
+            return {
+                compliant: false,
+                violations: [{regulation: "COBS_9_2_1R", message: "Test violation"}]
+            };
+        }
+    """
+
     @pytest.mark.asyncio
-    async def test_execute_function_captures_stdout(self, engine):
-        code = """
-            function test_func(msg) {
-                print("Test message");
-                return {result: "ok"};
-            }
-        """
-
+    @pytest.mark.parametrize("program", ["COMPLIANT_PROGRAM", "NON_COMPLIANT_PROGRAM"])
+    async def test_fallback_never_returns_a_fixed_verdict(self, engine, program):
+        """Regression for #3: the fallback used to report a COBS_10_2_1R
+        violation whatever the program said. Without the VM it must refuse
+        to produce a verdict for both a compliant and a non-compliant program."""
         trace = await engine.execute_function(
-            code=code,
-            function_name="test_func",
-            args=["hello"],
-        )
-
-        assert "FCA COMPLIANCE VERIFICATION" in trace.stdout
-        assert len(trace.stdout) > 0
-
-    @pytest.mark.asyncio
-    async def test_execute_function_extracts_violations(self, engine):
-        code = """
-            function check_compliance(client_id) {
-                return {
-                    compliant: false,
-                    violations: [
-                        {regulation: "COBS_9_2_1R", message: "Test violation"}
-                    ]
-                };
-            }
-        """
-
-        trace = await engine.execute_function(
-            code=code,
+            code=getattr(self, program),
             function_name="check_compliance",
             args=["CLIENT_001"],
         )
+        assert trace.evaluated is False
+        assert trace.return_value is None
+        assert trace.violations == []
+        assert trace.checks_failed == []
+        assert "NOT EVALUATED" in trace.stdout
+        assert "COBS_10_2_1R" not in trace.stdout
 
-        assert len(trace.violations) > 0
+    @pytest.mark.asyncio
+    async def test_unevaluated_trace_is_never_consistent(self, engine):
+        """``CombinedProof`` must not report agreement with an engine that did not run."""
+        from regulog_runtime.proof_extra import CombinedProof, DatalogProof
+
+        trace = await engine.execute_function(
+            code=self.COMPLIANT_PROGRAM, function_name="check_compliance", args=["C1"],
+        )
+        for datalog_result in (True, False):
+            combined = CombinedProof(
+                datalog_proof=DatalogProof(query="compliant(c1)", result=datalog_result),
+                execution_trace=trace,
+            )
+            assert combined.is_consistent() is False
+            with pytest.raises(ValueError, match="did not evaluate"):
+                combined.get_compliance_status()
+            audit = combined.to_audit_format()
+            assert audit["engines_consistent"] is False
+            assert audit["audit_engine_evaluated"] is False
+            assert audit["compliance_status"] is None
+            assert "NOT VERIFIED" in combined.get_summary()
+
+    def test_evaluated_traces_still_compared(self):
+        from regulog_runtime.proof_extra import CombinedProof, DatalogProof
+
+        ok = ExecutionTrace(function_name="f", arguments=[], return_value={}, violations=[])
+        bad = ExecutionTrace(function_name="f", arguments=[], return_value={},
+                             violations=[{"regulation": "R1"}])
+        assert CombinedProof(DatalogProof("q", True), ok).is_consistent() is True
+        assert CombinedProof(DatalogProof("q", False), bad).is_consistent() is True
+        assert CombinedProof(DatalogProof("q", True), bad).is_consistent() is False
 
     @pytest.mark.asyncio
     async def test_execute_function_measures_time(self, engine):

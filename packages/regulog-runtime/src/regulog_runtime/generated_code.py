@@ -134,6 +134,12 @@ class GeneratedComplianceProof:
             execution_trace=execution_trace,
         )
 
+        if not execution_trace.evaluated:
+            raise RuntimeError(
+                "The audit-trail engine did not evaluate the generated program "
+                "(Squirrel VM not installed), so the verdict cannot be verified "
+                "by two engines."
+            )
         if not combined.is_consistent():
             raise RuntimeError(
                 "Datalog and Squirrel engines produced inconsistent results! "
