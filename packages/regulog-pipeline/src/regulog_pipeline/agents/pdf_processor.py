@@ -7,7 +7,7 @@ Returns RuleExtractionObject for compositional verification.
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Any, Dict, List, Optional
 import time
 import re
 import subprocess
@@ -181,6 +181,19 @@ class PDFProcessorAgent(BaseRegulogAgent):
                 },
                 agent_name=self.agent_name
             )
+
+    def extract_rules_from_text(
+        self,
+        text: str,
+        document_metadata: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Extract candidate rules from plain text, deterministically (no LLM).
+
+        Sentences with a modal verb (must, shall, should, may ...), a principle
+        marker or an evaluative adjective become candidate rules with a type,
+        section reference, conditions, entities and a heuristic confidence.
+        """
+        return self._extract_rules_deterministic(text, document_metadata or {})
 
     async def _extract_pdf_text(self, document_path: str) -> str:
         """Extract text from PDF document"""

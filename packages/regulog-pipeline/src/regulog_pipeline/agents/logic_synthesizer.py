@@ -208,6 +208,25 @@ class LogicSynthesizerAgent(BaseRegulogAgent):
             confidence=resolved_rule.confidence
         )
 
+    def synthesize_template(self, rule_id: str, rule_text: str) -> Dict[str, str]:
+        """Template-based Datalog skeleton for one rule (no LLM).
+
+        Returns ``{"category", "datalog"}``. The templates are generic
+        skeletons keyed on the rule's category; a reviewed encoding still has
+        to be written (by a person, or by an LLM and then reviewed).
+        """
+        from types import SimpleNamespace
+
+        rule = SimpleNamespace(resolved_rule_id=rule_id, rule_text=rule_text)
+        category = self._identify_rule_category(rule_text.lower())
+        generate = {
+            "suitability": self._generate_suitability_datalog,
+            "compliance": self._generate_compliance_datalog,
+            "transaction": self._generate_transaction_datalog,
+            "advice": self._generate_advice_datalog,
+        }.get(category, self._generate_generic_datalog)
+        return {"category": category, "datalog": generate(rule)}
+
     def _identify_rule_category(self, rule_text: str) -> str:
         """Identify the category of a rule for template selection"""
         if any(word in rule_text for word in ['suitable', 'appropriate', 'knowledge', 'experience']):

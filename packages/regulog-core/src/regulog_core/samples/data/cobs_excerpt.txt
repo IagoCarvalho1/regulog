@@ -1,0 +1,12 @@
+Illustrative excerpt written for the regulog demo. It paraphrases parts of the
+FCA Handbook (COBS 4.12A and COBS 9.2); it is not Handbook text and not legal advice.
+
+COBS 4.12A Cryptoasset financial promotions
+4.12A.1 R A firm must not communicate a financial promotion of a qualifying cryptoasset to a retail client unless it carries the prescribed risk warning.
+4.12A.2 R A financial promotion of a qualifying cryptoasset must not offer an incentive to invest, such as a bonus or a refer-a-friend reward.
+4.12A.3 G A firm should check that the client has the knowledge and experience to understand the risks before the client invests.
+
+COBS 9.2 Assessing suitability
+9.2.1 R A firm must take reasonable steps to ensure that a personal recommendation is suitable for its client.
+9.2.2 R The firm must obtain the necessary information about the client's financial situation, including their ability to bear losses.
+9.2.3 G Where the firm does not obtain this information, it must not make a personal recommendation.

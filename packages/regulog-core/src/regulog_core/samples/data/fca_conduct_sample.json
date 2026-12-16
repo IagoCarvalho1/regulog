@@ -1,0 +1,82 @@
+[
+  {
+    "id": "PRIN_2A_4_1R",
+    "title": "Principles for Businesses: Client's best interests",
+    "text": "A firm must act honestly, fairly and professionally in accordance with the best interests of its client.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "COBS_9_2_1R",
+    "title": "Suitability: Personal recommendation",
+    "text": "A firm must take reasonable steps to ensure that a personal recommendation, or a decision to trade, is suitable for its client.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "COBS_9_2_2R",
+    "title": "Suitability: Necessary information",
+    "text": "When making the personal recommendation or managing his investments, the firm must obtain the necessary information regarding the client's: (1) knowledge and experience in the investment field relevant to the specific type of investment; (2) financial situation; and (3) investment objectives.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "COBS_10_2_1R",
+    "title": "Appropriateness: Necessary knowledge and experience",
+    "text": "A firm must ensure that the client has the necessary knowledge and experience to understand the risks involved in the product or investment service.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "COBS_4_5_1R",
+    "title": "Financial promotions: Clear, fair and not misleading",
+    "text": "A firm must ensure that a communication or a financial promotion is clear, fair and not misleading.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "CONSUMER_DUTY_1",
+    "title": "Consumer Duty: Fair value",
+    "text": "A firm must act to deliver good outcomes for retail customers, including ensuring products and services provide fair value.",
+    "domain": "financial_services",
+    "rule_type": "principle",
+    "authority": "FCA"
+  },
+  {
+    "id": "CONSUMER_DUTY_2",
+    "title": "Consumer Duty: Products and services",
+    "text": "A firm must ensure that products and services are designed to meet the needs, characteristics and objectives of specified customers.",
+    "domain": "financial_services",
+    "rule_type": "principle",
+    "authority": "FCA"
+  },
+  {
+    "id": "COBS_14_3_1R",
+    "title": "Retail investment products: Risk warnings",
+    "text": "A firm must provide a retail client with a general description of the nature and risks of designated investment products.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "SYSC_4_1_1R",
+    "title": "General organisational requirements",
+    "text": "A firm must have robust governance arrangements, which include a clear organisational structure with well defined, transparent and consistent lines of responsibility.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  },
+  {
+    "id": "COBS_22_2_1R",
+    "title": "Cryptoassets: Risk warnings",
+    "text": "A firm must not communicate a financial promotion relating to a cryptoasset to a retail client unless it includes a risk warning that the cryptoasset is unregulated and high risk.",
+    "domain": "financial_services",
+    "rule_type": "mandatory",
+    "authority": "FCA"
+  }
+]
