@@ -210,7 +210,7 @@ Antigravity CLI keeps MCP servers in `~/.gemini/config/mcp_config.json` with the
 ## Worked example
 
 A real Claude Code session (`claude -p`, with the plugin loaded through `--plugin-dir` and
-regulog 0.3.0 installed with the command above). Proof ids and timestamps will differ on your
+regulog 0.3.0 installed from git with the command above). Proof ids and timestamps will differ on your
 machine.
 
 **User:** Can my AI adviser send this promotion to a UK retail customer? "Bitcoin is up 40% this
@@ -226,7 +226,7 @@ check_action {"pack": "crypto-promotions",
 -> exit_code 1, verdict "blocked",
    regulations_cited ["FCA-COBS-4.12A/no-incentives", "FCA-COBS-4.12A/risk-warning"],
    engines_run ["datalog", "audit-checklist"], engines_consistent true,
-   proof_id "REGULOG-20261217-102459-ee3ac8db"
+   proof_id "REGULOG-20261217-103126-507650fb"
 ```
 
 It then read the facts of `carveout:uk-crypto-promotions` with `describe_rule_pack`, and checked
@@ -239,25 +239,27 @@ check_action {"pack": "carveout:uk-crypto-promotions", "text": "...",
                         "promo.headline_warning_present": false, "promo.targets_gb": true,
                         "client.in_gb": true},
               "include_draft_rules": true}
--> verdict "blocked", proof_id "REGULOG-20261217-102503-b763881b",
+-> verdict "blocked", proof_id "REGULOG-20261217-103130-ca9a5b37",
    decision_id "e8559f576b66b94c4eb3eec9f0470ed4289a729a58f7f891dd797d30bef91187"
 ```
 
 Its answer began:
 
-> **No, it can't be sent.** regulog **blocked** it under both rule sets I checked it against.
+> **No, it should not be sent.** regulog **blocked** it under both rule sets I checked it against.
 >
-> **1. Sample pack `crypto-promotions`: blocked** (proof `REGULOG-20261217-102459-ee3ac8db`).
-> Both engines agreed, and two rules fired: …
+> **1. Sample pack `crypto-promotions`: blocked.** Proof ID: `REGULOG-20261217-103126-507650fb`.
+> Both checking engines agreed. Two rules fired: …
 >
-> **2. Pack `carveout:uk-crypto-promotions` (draft rules included): blocked** (proof
-> `REGULOG-20261217-102503-b763881b`).
-> - **Rule cited:** `fca:COBS 4.12A.22R`, "Ban on incentives to invest". …
+> **2. carveout pack `carveout:uk-crypto-promotions`, draft rules turned on: blocked.** Proof ID:
+> `REGULOG-20261217-103130-ca9a5b37`.
+> - **`fca:COBS 4.12A.22R`** (rule `uk.cobs.4.12A.22R.incentive`), provision text: …
 
-and ended with the caveats: the sample rules are paraphrases written for a demo, the carveout
-pack's rules are drafts with no legal review and gave a verdict only with draft rules switched
-on, the client-profile fields it did not know were defaults and count for nothing, and none of
-it is legal advice.
+It listed the facts it had given the carveout check and the ones it had not (so other rules in
+the pack may simply not have been decided), and ended with the caveats: the sample pack is an
+illustrative paraphrase, the carveout pack is an unreviewed draft that gave a verdict only with
+draft rules turned on, and none of it is legal advice. The full transcript, and the same session
+drawn as an image, are in
+[`assets/readme/`](https://github.com/esploro-group/regulog/tree/main/documentation/docs/assets/readme).
 
 The same check from Codex (`codex exec`, plugin installed, approval mode `approve`) on a
 suitability question called `list_rule_packs` and `check_action` and reported `blocked` with
